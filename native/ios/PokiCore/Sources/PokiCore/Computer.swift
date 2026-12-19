@@ -5007,7 +5007,7 @@ final class Computer: @unchecked Sendable {
             }
             // Waiting, handing the screen over, swipes, Home and launches are not input in a guarded app.
             if let bundle = scan.front?.bundleID, rules.guardedApps.contains(bundle) { return "input in \(app)" }
-        case .button, .tap, .back, .handoff, .swipe, .scrollTo, .longPress, .drag, .adjust, .pinch, .waitUntil, .wait:
+        case .multiTouch, .burstTap, .button, .tap, .back, .handoff, .swipe, .scrollTo, .longPress, .drag, .adjust, .pinch, .waitUntil, .wait:
             break
         }
         return nil
