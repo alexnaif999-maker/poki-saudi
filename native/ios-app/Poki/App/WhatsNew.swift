@@ -295,24 +295,14 @@ struct WhatsNewView: View {
                 )
                 .frame(width: 112, height: 112)
 
-                if let image = ORBITMood.cutout(.ready, small: true) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .frame(width: 88, height: 88)
-                        .mask(
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .black, location: 0.0),
-                                    .init(color: .black, location: 0.78),
-                                    .init(color: .clear, location: 1.0),
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                }
+                Image("Bear")
+                    .resizable()
+                    .interpolation(.high)
+                    .antialiased(true)
+                    .scaledToFill()
+                    .frame(width: 84, height: 84)
+                    .clipShape(.circle)
+                    .overlay(Circle().strokeBorder(Tint.ring, lineWidth: 1))
             }
             .frame(width: 92, height: 92)
             .accessibilityHidden(true)
