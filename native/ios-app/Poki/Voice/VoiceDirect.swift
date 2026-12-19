@@ -801,8 +801,7 @@ final class OrbitVoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPla
                 chunks.append(current)
                 current = String(token.prefix(170))
             }
-            if let last = current.last, ".!؟?،;
-".contains(last), current.count >= 45 {
+            if let last = current.last, ".!؟?،;\n".contains(last), current.count >= 45 {
                 chunks.append(current)
                 current = ""
             }
