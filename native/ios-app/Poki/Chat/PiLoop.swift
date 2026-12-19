@@ -283,7 +283,7 @@ final class PiLoop {
         let agent = "Poki/\(cleanVersion.flatMap { $0.isEmpty ? nil : $0 } ?? "dev")"
         return ClientIdentity(
             userAgent: .custom(agent),
-            attribution: .value(ClientAttribution(name: "ORBIT", url: "https://github.com/niooksa1-byte/poki-saudi"))
+            attribution: .value(ClientAttribution(name: "ORBIT", url: "https://github.com/alexnaif999-maker/poki-saudi"))
         )
     }
 

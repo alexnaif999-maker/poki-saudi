@@ -217,7 +217,7 @@ jobs:
           set -euo pipefail
           mkdir -p build out
           VERSION="$(tr -d ' \r\n' < native/ios-app/VERSION)"
-          BUILD="${GITHUB_RUN_NUMBER:-1}"
+          BUILD="$(( ${GITHUB_RUN_NUMBER:-1} + 9 ))"
           PROJECT="PokiExternal"
           if [ "$EDITION" = "local" ]; then PROJECT="Poki"; fi
           LOG_FILE="build/xcodebuild-${EDITION}.log"
@@ -296,7 +296,7 @@ jobs:
           fi
 
           VERSION="$(tr -d ' \r\n' < native/ios-app/VERSION)"
-          BUILD="${GITHUB_RUN_NUMBER:-1}"
+          BUILD="$(( ${GITHUB_RUN_NUMBER:-1} + 9 ))"
           KC_PASS="${KEYCHAIN_PASSWORD:-$(openssl rand -hex 24)}"
           CERTIFICATE_PATH="$RUNNER_TEMP/build_certificate.p12"
           PP_PATH="$RUNNER_TEMP/build_profile.mobileprovision"
@@ -493,7 +493,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="$(tr -d ' \r\n' < native/ios-app/VERSION)"
-          BUILD="${GITHUB_RUN_NUMBER:-1}"
+          BUILD="$(( ${GITHUB_RUN_NUMBER:-1} + 9 ))"
           TAG="orbit-v${VERSION}-b${BUILD}"
 
           (cd out && shasum -a 256 *.ipa | tee SHA256SUMS SHA256SUMS.txt)
@@ -587,7 +587,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="$(tr -d ' \r\n' < native/ios-app/VERSION)"
-          BUILD="${GITHUB_RUN_NUMBER:-1}"
+          BUILD="$(( ${GITHUB_RUN_NUMBER:-1} + 9 ))"
           TAG="orbit-v${VERSION}-b${BUILD}"
 
           NOTES_FILE="$RUNNER_TEMP/release-notes.md"

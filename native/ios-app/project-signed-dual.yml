@@ -37,7 +37,7 @@ settings:
     POKI_MAIN_PROFILE: ''
     POKI_WIDGET_PROFILE: ''
     POKI_WIDGET_BUNDLE_ID: $(POKI_BUNDLE_ID).widgets
-    POKI_OTA_REPO: 'niooksa1-byte/poki-saudi'
+    POKI_OTA_REPO: 'alexnaif999-maker/poki-saudi'
     POKI_OTA_BRANCH: main
 targets:
   Poki:

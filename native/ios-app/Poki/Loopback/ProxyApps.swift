@@ -25,7 +25,7 @@ struct ProxyApp: Identifiable, Hashable {
 enum ProxyApps {
     /// Where the module files are served from: raw GitHub of the repository's main branch, which keeps
     /// these paths.
-    static let modulesBase = URL(string: "https://raw.githubusercontent.com/niooksa1-byte/poki-saudi/main/deploy/proxy-modules/")!
+    static let modulesBase = URL(string: "https://raw.githubusercontent.com/alexnaif999-maker/poki-saudi/main/deploy/proxy-modules/")!
 
     static func encoded(_ url: URL) -> String {
         url.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? url.absoluteString

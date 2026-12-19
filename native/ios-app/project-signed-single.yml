@@ -35,7 +35,7 @@ settings:
     DEBUG_INFORMATION_FORMAT: dwarf
     ENABLE_USER_SCRIPT_SANDBOXING: false
     POKI_MAIN_PROFILE: ''
-    POKI_OTA_REPO: 'niooksa1-byte/poki-saudi'
+    POKI_OTA_REPO: 'alexnaif999-maker/poki-saudi'
     POKI_OTA_BRANCH: main
 targets:
   Poki:

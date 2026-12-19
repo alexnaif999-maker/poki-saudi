@@ -87,7 +87,7 @@ actor MCPSessions {
 
     nonisolated static var metadata: McpOAuthClientMetadata {
         McpOAuthClientMetadata(redirectURIs: [redirect.absoluteString], applicationType: "native", clientName: "ORBIT",
-                               clientURI: "https://github.com/niooksa1-byte/poki-saudi")
+                               clientURI: "https://github.com/alexnaif999-maker/poki-saudi")
     }
 }
 
