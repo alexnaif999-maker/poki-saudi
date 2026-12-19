@@ -579,7 +579,7 @@ jobs:
           retention-days: 14
 
       - name: Publish Automatic OTA Release & Rolling Feed on GitHub Releases
-        if: ${{ inputs.publish_release != false }}
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_release != false }}
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
