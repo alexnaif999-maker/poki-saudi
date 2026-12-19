@@ -752,6 +752,19 @@ struct TranscriptLayout {
     }
 }
 
+#if compiler(<6.3)
+extension Array {
+    @inlinable
+    func isTriviallyIdentical(to other: Self) -> Bool {
+        count == other.count && withUnsafeBufferPointer { lhs in
+            other.withUnsafeBufferPointer { rhs in
+                lhs.baseAddress == rhs.baseAddress
+            }
+        }
+    }
+}
+#endif
+
 /// Caches the filtered transcript array so identical `chat.entries` buffers preserve array identity
 /// and keep `TranscriptLayoutCache.isTriviallyIdentical` hitting across unrelated view updates.
 final class ShownEntriesCache {
@@ -1680,7 +1693,8 @@ struct ComposerInputView: View {
     /// Something to send: words, or pictures on their own.
     private var canSend: Bool { hasText || !attachments.isEmpty }
 
-    var body: some View {
+    @ViewBuilder
+    private var composerSurface: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !attachments.isEmpty {
                 AttachmentStrip(attachments: attachments) { item in
@@ -1776,6 +1790,11 @@ struct ComposerInputView: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var composerTracked: some View {
+        composerSurface
         .preference(key: MentionFloatKey.self, value: mentionFloat)
         .animation(.snappy, value: dictation.on)
         .animation(reduceMotion ? nil : .snappy(duration: 0.26), value: adding)
@@ -1842,6 +1861,10 @@ struct ComposerInputView: View {
             try? await Task.sleep(for: .seconds(3))
             if !Task.isCancelled { problem = nil }
         }
+    }
+
+    var body: some View {
+        composerTracked
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             picked = []

@@ -362,7 +362,8 @@ struct RootView: View {
         .modifier(AutomationNotices())
     }
 
-    var body: some View {
+    @ViewBuilder
+    private var rootLaunchContent: some View {
         Group {
             if let message = model.signer.installMessage {
                 UpdateFinishView(message: message, needsReopen: model.signer.needsReopen)
@@ -418,6 +419,11 @@ struct RootView: View {
             startupLog?.finish()
             scheduleWhatsNewIfDue()
         }))
+    }
+
+    @ViewBuilder
+    private var rootPromptsContent: some View {
+        rootLaunchContent
         // The welcome is an overlay in this window, so one alert serves it and the app.
         .modifier(LinkAskAlert())
         .modifier(MacPairingStatusBanner())
@@ -452,6 +458,10 @@ struct RootView: View {
         .onChange(of: renewDue, initial: true) { _, due in if due { renewAsk = true } }
         .onChange(of: renewAsk) { _, up in if !up { scheduleWhatsNewIfDue() } }
         .task { if model.signer.handedAtLaunch { afterSetup = true } }
+    }
+
+    var body: some View {
+        rootPromptsContent
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
                 sceneHasBeenActive = true

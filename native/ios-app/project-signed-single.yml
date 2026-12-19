@@ -30,6 +30,7 @@ settings:
     MARKETING_VERSION: 0.1.0
     CURRENT_PROJECT_VERSION: '1'
     SWIFT_VERSION: '5.0'
+    OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -solver-expression-time-threshold=120"
     TARGETED_DEVICE_FAMILY: 1,2
     DEBUG_INFORMATION_FORMAT: dwarf
     ENABLE_USER_SCRIPT_SANDBOXING: false

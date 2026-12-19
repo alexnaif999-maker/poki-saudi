@@ -39,6 +39,7 @@ settings:
     POKI_OTA_REPO: "niooksa1-byte/poki-saudi"
     POKI_OTA_BRANCH: "main"
     SWIFT_VERSION: "5.0"
+    OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -solver-expression-time-threshold=120"
     # iPhone and iPad; on iPad (windows, Stage Manager) and on the iPhone Duo's inner display Poki
     # sits beside the app it drives, so iPad takes every orientation and any window size.
     TARGETED_DEVICE_FAMILY: "1,2"

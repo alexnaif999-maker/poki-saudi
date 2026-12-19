@@ -165,14 +165,14 @@ private final class PokiHTTPSOnlyRedirectDelegate: NSObject, URLSessionTaskDeleg
 final class PokiLiveOTA {
     static let shared = PokiLiveOTA()
 
-    static let enabledKey = "ota.liveEnabled"
-    static let repoKey = "ota.githubRepo"
-    static let branchKey = "ota.githubBranch"
-    static let customConfigURLKey = "ota.customConfigURL"
-    static let dismissedAnnouncementKey = "ota.dismissedAnnouncementVersion"
-    private static let etagKey = "ota.cachedETag"
-    private static let maxConfigBytes = 512 * 1024
-    private static let autoRefreshCooldown: TimeInterval = 300
+    nonisolated static let enabledKey = "ota.liveEnabled"
+    nonisolated static let repoKey = "ota.githubRepo"
+    nonisolated static let branchKey = "ota.githubBranch"
+    nonisolated static let customConfigURLKey = "ota.customConfigURL"
+    nonisolated static let dismissedAnnouncementKey = "ota.dismissedAnnouncementVersion"
+    nonisolated private static let etagKey = "ota.cachedETag"
+    nonisolated private static let maxConfigBytes = 512 * 1024
+    nonisolated private static let autoRefreshCooldown: TimeInterval = 300
 
     private(set) var config: PokiRemoteConfigPayload = .init()
     private(set) var latestRelease: PokiGitHubOTARelease?
