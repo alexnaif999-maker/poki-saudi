@@ -97,7 +97,9 @@ enum ConnectionCheck {
             let first = FirstAnswer(done)
             let work = Task { @MainActor in
                 do {
-                    let reply = try await completeSimple(model: model, context: context, options: request)
+                    let reply = (model.api == .googleGenerativeAI || model.api == .googleGeminiCli)
+                        ? try await OrbitGeminiTransport.complete(model: model, context: context, options: request)
+                        : try await completeSimple(model: model, context: context, options: request)
                     first.finish(.reply(reply))
                 } catch {
                     first.finish(.thrown(error.localizedDescription))

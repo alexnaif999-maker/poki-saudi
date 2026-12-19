@@ -1121,6 +1121,7 @@ final class VoiceSocketLink: NSObject, VoiceConnection, URLSessionTaskDelegate, 
         try audio.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetoothHFP])
         try audio.setActive(true)
         try? audio.setPreferredInputNumberOfChannels(1)
+        OrbitVoiceSpeaker.forceLoudspeakerIfReceiver(audio)
     }
 
     @MainActor

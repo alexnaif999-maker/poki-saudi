@@ -136,6 +136,9 @@ final class VoiceLink: NSObject, VoiceConnection, RTCPeerConnectionDelegate, RTC
         }
         try session.setActive(true)
         if configure { try? session.setPreferredInputNumberOfChannels(1) }
+        if AVAudioSession.sharedInstance().currentRoute.outputs.contains(where: { $0.portType == .builtInReceiver }) {
+            try? session.overrideOutputAudioPort(.speaker)
+        }
     }
 
     @MainActor

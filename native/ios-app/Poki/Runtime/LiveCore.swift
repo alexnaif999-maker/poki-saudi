@@ -37,6 +37,7 @@ final class LiveCore: CoreSession {
         config.appNames = { SpeedOptions.appNames }
         config.quickRead = { SpeedOptions.quickRead }
         config.turboMode = { SpeedOptions.turbo }
+        config.liveGameMode = { SpeedOptions.liveGameMode }
         config.humanize = false
         config.accessibilityDeadline = 0.85
         config.readTimeout = 2.0
@@ -281,7 +282,21 @@ final class AppCoreHost: CoreHost, @unchecked Sendable {
     private var lastEncoded: (png: Data, width: Int, quality: Double, thumbWidth: Int, thumbQuality: Double, pair: EncodedPicturePair)?
     private var lastSingleEncoded: (png: Data, width: Int, quality: Double, jpeg: Data)?
 
+    private static func isPreSizedLiveJPEG(_ data: Data, maxAllowedWidth: Int) -> Bool {
+        guard data.count >= 32, data[0] == 0xFF, data[1] == 0xD8,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int else {
+            return false
+        }
+        return w > 0 && w <= maxAllowedWidth + 8
+    }
+
     func jpeg(fromPNG png: Data, width: Int, quality: Double) throws -> Data {
+        if Self.isPreSizedLiveJPEG(png, maxAllowedWidth: max(width, 960)),
+           (SpeedOptions.liveGameMode || quality <= 0.42) {
+            return png
+        }
         if let cached = lock.withLock({ () -> Data? in
             if let c = lastSingleEncoded, c.width == width, c.quality == quality, c.png == png {
                 return c.jpeg
@@ -307,6 +322,10 @@ final class AppCoreHost: CoreHost, @unchecked Sendable {
     }
 
     func jpegPair(fromPNG png: Data, width: Int, quality: Double, thumbnailWidth: Int, thumbnailQuality: Double) throws -> EncodedPicturePair {
+        if Self.isPreSizedLiveJPEG(png, maxAllowedWidth: max(width, 960)),
+           (SpeedOptions.liveGameMode || (SpeedOptions.stealthScreen && quality <= 0.42)) {
+            return EncodedPicturePair(jpeg: png, thumbnail: nil)
+        }
         if let cached = lock.withLock({ () -> EncodedPicturePair? in
             guard let c = lastEncoded, c.width == width, c.quality == quality,
                   c.thumbWidth == thumbnailWidth, c.thumbQuality == thumbnailQuality,

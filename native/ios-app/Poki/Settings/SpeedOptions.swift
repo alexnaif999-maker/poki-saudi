@@ -3,12 +3,25 @@ import SwiftUI
 enum SpeedOptions {
     static let turboKey = "speed.turbo"
     static let stealthScreenKey = "speed.stealthScreen"
+    static let liveGameModeKey = "speed.liveGameMode"
     static let appNamesKey = "testing.appNames"
     static let quickReadKey = "testing.quickRead"
     static let instantKey = "testing.instant"
+    static let stateChanged = Notification.Name("OrbitSpeedOptionsChanged")
 
     static var stealthScreen: Bool {
         UserDefaults.standard.object(forKey: stealthScreenKey) as? Bool ?? true
+    }
+
+    static var liveGameMode: Bool {
+        get {
+            UserDefaults.standard.object(forKey: liveGameModeKey) as? Bool ?? false
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: liveGameModeKey)
+            NotificationCenter.default.post(name: stateChanged, object: nil)
+            OrbitLiveVisionStream.shared.refreshState()
+        }
     }
 
     static var turbo: Bool {
@@ -32,12 +45,18 @@ enum SpeedOptions {
 struct SpeedTestingSection: View {
     @AppStorage(SpeedOptions.turboKey) private var turbo = true
     @AppStorage(SpeedOptions.stealthScreenKey) private var stealthScreen = true
+    @AppStorage(SpeedOptions.liveGameModeKey) private var liveGameMode = false
     @AppStorage(SpeedOptions.appNamesKey) private var appNames = true
     @AppStorage(SpeedOptions.quickReadKey) private var quickRead = true
     @AppStorage(SpeedOptions.instantKey) private var instant = true
 
     var body: some View {
         Section {
+            Toggle("وضع اللعب والمشاهدة المباشرة ⚡🎮 (بث حي + لمس متعدد الأصابع)", isOn: $liveGameMode)
+                .onChange(of: liveGameMode) { _, _ in
+                    NotificationCenter.default.post(name: SpeedOptions.stateChanged, object: nil)
+                    OrbitLiveVisionStream.shared.refreshState()
+                }
             Toggle("Turbo Vision & Typing", isOn: $turbo)
             Toggle("تحكم خفي بدون تعتيم أو نصوص على الشاشة", isOn: $stealthScreen)
             Toggle("Apps by Name", isOn: $appNames)
@@ -49,7 +68,7 @@ struct SpeedTestingSection: View {
             .settingsHeader()
         } footer: {
             Group {
-                Text("On by default. Turbo Vision & Typing speeds up screen reading, touch gestures, and keyboard typing without pauses. Read When the Screen Settles reads the screen right away once it stabilizes instead of waiting.")
+                Text("فعّل وضع اللعب والمشاهدة المباشرة للألعاب السريعة والقتالية (مثل ببجي موبايل وغيرها): يستبدل لقطات الشاشة البطيئة ببث إطارات حي ومباشر مع استجابة فورية بدون انتظار شجرة العناصر، ويدعم التحكم بعدة أصابع بنفس اللحظة.")
             }
             .settingsFooter()
         }

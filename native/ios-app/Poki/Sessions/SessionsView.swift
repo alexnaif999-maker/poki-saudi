@@ -85,7 +85,7 @@ struct SessionsView: View {
         HStack(spacing: 12) {
             Button {
                 guard !sliding else { return }
-                if !chat.running { chat.newConversation() }
+                chat.newConversation()
                 openChat()
             } label: {
                 ViewThatFits(in: .horizontal) {

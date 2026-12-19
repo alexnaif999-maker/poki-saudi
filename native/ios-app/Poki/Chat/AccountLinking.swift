@@ -617,6 +617,35 @@ enum GeminiAccount {
         guard let refreshed = await task.value else { return nil }
         return try? oauthApiKey(provider: activeBackend.oauthProvider, credentials: refreshed)
     }
+
+    @MainActor
+    static func forceRefreshAndProvision(
+        service: String = ModelKeys.defaultService,
+        storage: PokiStorage = .live
+    ) async -> String? {
+        guard let stored = readStored(service: service),
+              var current = decode(stored) else {
+            return nil
+        }
+        let activeBackend = backend(for: current)
+        let initialPid = (current.projectId?.isEmpty == false) ? current.projectId! : defaultFallbackProjectID
+        let refreshedResult: OAuthCredentials?
+        switch activeBackend {
+        case .antigravity:
+            refreshedResult = try? await refreshAntigravityToken(current.refresh, projectId: initialPid)
+        case .geminiCli:
+            refreshedResult = try? await refreshGoogleGeminiCliToken(current.refresh, projectId: initialPid)
+        }
+        if var fresh = refreshedResult {
+            if fresh.email == nil { fresh.email = current.email }
+            if fresh.env == nil { fresh.env = current.env }
+            if fresh.projectId?.isEmpty != false { fresh.projectId = current.projectId }
+            current = fresh
+        }
+        let outcome = await provisionAndDiscover(current, backend: activeBackend, storage: storage)
+        try? save(outcome.credentials, backend: activeBackend, service: service)
+        return try? oauthApiKey(provider: activeBackend.oauthProvider, credentials: outcome.credentials)
+    }
 }
 
 // MARK: - GitHub Copilot Personal Subscription Account (Device Flow OAuth — No API Key)

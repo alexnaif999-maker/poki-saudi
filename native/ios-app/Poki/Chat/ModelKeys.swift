@@ -330,14 +330,12 @@ enum ModelProvider: String, CaseIterable, Identifiable, Sendable {
             let levelMap = supportsThinking
                 ? (GeminiAccount.thinkingLevelMap(for: normalizedID) ?? base?.thinkingLevelMap)
                 : nil
-            // Empty baseUrl enables PiSwiftAI's built-in multi-endpoint failover across
-            // daily-cloudcode-pa.sandbox.googleapis.com, autopush-cloudcode-pa.sandbox.googleapis.com, and cloudcode-pa.googleapis.com!
             return Model(
                 id: normalizedID,
                 name: base?.name ?? normalizedID,
                 api: .googleGeminiCli,
                 provider: oauthProvider,
-                baseUrl: "",
+                baseUrl: GeminiAccount.resolvedBaseURL(storage: resolvedStorage),
                 reasoning: supportsThinking,
                 input: [.text, .image],
                 cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),

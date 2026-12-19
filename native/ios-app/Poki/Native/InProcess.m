@@ -1214,6 +1214,7 @@ static NSInteger PKWorkspaceAppearanceOrder(NSArray<NSData *> *current, NSArray<
     NSInteger _activeInputDepth;
     BOOL _hasProvenReadableThisLaunch;
     uint64_t _stealthAcceptedFloorGeneration;
+    int _quietTouchState;
     NSTimeInterval _targetOrientationSampledAt;
     uint64_t _targetOrientationDeviceRev;
 }
@@ -1255,7 +1256,6 @@ static BOOL PKStealthScreenEnabled(void) {
 - (void)beginInputStealthPulse {
     [_stealthLock lock];
     _activeInputDepth++;
-    _stealthBurstDepth++;
     _stealthBurstEpoch++;
     if (_stealthAcceptedFloorGeneration == 0 && _sessions.generation > 0) {
         _stealthAcceptedFloorGeneration = _sessions.generation;
@@ -1263,30 +1263,36 @@ static BOOL PKStealthScreenEnabled(void) {
     [_stealthLock unlock];
 }
 
+- (void)reopenQuietReadSessionIfClosed {
+    if (!PKStealthScreenEnabled() || ![_sessions hasAuthorizedThisLaunch]) return;
+    if (self.hasSelectedPane || self.hasDuoCompanionTask) return;
+    NSError *quietErr = nil;
+    id reopened = [_sessions openWithoutAutomation:&quietErr];
+    if (reopened) {
+        uint64_t gen = _sessions.generation;
+        [self accessibilityFor:gen];
+        @synchronized (self) { _readableGeneration = gen; }
+    }
+}
+
 - (void)endInputStealthPulse {
     BOOL allInputsDone = NO;
     uint64_t epoch = 0;
     [_stealthLock lock];
     if (_activeInputDepth > 0) _activeInputDepth--;
-    if (_stealthBurstDepth > 0) _stealthBurstDepth--;
-    if (_activeInputDepth == 0) {
+    if (_activeInputDepth == 0 && _stealthBurstDepth == 0) {
         allInputsDone = YES;
         epoch = ++_stealthBurstEpoch;
     }
     [_stealthLock unlock];
     if (!allInputsDone || !PKStealthScreenEnabled()) return;
     if (self.hasSelectedPane || self.hasDuoCompanionTask) return;
+    if (![_sessions automationOn]) return;
 
-    // On iOS <= 26 where disableAutomationModeWithError: / _XCT_disableAutomationModeWithReply: pauses
-    // in-place without closing the connection, turn Automation Mode OFF synchronously (0 ms linger!).
-    if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 27) {
-        [_sessions pauseAutomationQuickly];
-        return;
-    }
-    // On iOS 27+, coalesce back-to-back input steps inside a single `do` burst for 22 ms, then drop
-    // the enabled connection so SpringBoard's dimming curtain and centered text disappear immediately.
+    // Coalesce back-to-back input steps for just 12 ms, then immediately tear down Automation Mode
+    // across ALL iOS versions so SpringBoard's dark dimming curtain & text vanish right away.
     __weak PKInProcess *weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 22 * NSEC_PER_MSEC), _stealthQueue, ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 12 * NSEC_PER_MSEC), _stealthQueue, ^{
         PKInProcess *strong = weakSelf;
         if (!strong || !PKStealthScreenEnabled()) return;
         if (strong.hasSelectedPane || strong.hasDuoCompanionTask) return;
@@ -1297,7 +1303,9 @@ static BOOL PKStealthScreenEnabled(void) {
             return idle;
         };
         if (!isIdle()) return;
-        [strong->_sessions pulsePauseAutomationIfIdle:isIdle];
+        if ([strong->_sessions pulsePauseAutomationIfIdle:isIdle]) {
+            [strong reopenQuietReadSessionIfClosed];
+        }
     });
 }
 
@@ -1325,12 +1333,8 @@ static BOOL PKStealthScreenEnabled(void) {
     if (self.hasSelectedPane || self.hasDuoCompanionTask) return;
     if (![_sessions automationOn]) return;
 
-    if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 27) {
-        [_sessions pauseAutomationQuickly];
-        return;
-    }
     __weak PKInProcess *weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 22 * NSEC_PER_MSEC), _stealthQueue, ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 12 * NSEC_PER_MSEC), _stealthQueue, ^{
         PKInProcess *strong = weakSelf;
         if (!strong || !PKStealthScreenEnabled()) return;
         if (strong.hasSelectedPane || strong.hasDuoCompanionTask) return;
@@ -1341,7 +1345,9 @@ static BOOL PKStealthScreenEnabled(void) {
             return idle;
         };
         if (!isIdle()) return;
-        [strong->_sessions pulsePauseAutomationIfIdle:isIdle];
+        if ([strong->_sessions pulsePauseAutomationIfIdle:isIdle]) {
+            [strong reopenQuietReadSessionIfClosed];
+        }
     });
 }
 
@@ -1763,16 +1769,8 @@ static BOOL PKSameWorkspace(PKWorkspace *a, PKWorkspace *b) {
     [_stealthLock unlock];
     if (PKStealthScreenEnabled() && noActiveInputs && !self.hasSelectedPane && !self.hasDuoCompanionTask && [_sessions automationOn]) {
         [_sessions pauseAutomationQuickly];
-        // Re-open quiet read handle immediately on iOS 27+ so generation stays ready with zero curtain.
-        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27) {
-            NSError *quietErr = nil;
-            id reopened = [_sessions openWithoutAutomation:&quietErr];
-            if (reopened) {
-                generation = _sessions.generation;
-                [self accessibilityFor:generation];
-                @synchronized (self) { _readableGeneration = generation; }
-            }
-        }
+        [self reopenQuietReadSessionIfClosed];
+        generation = _sessions.generation;
     }
     return @{@"ok": @YES, @"generation": @(generation), @"reused": @(_sessions.enableWasReused), @"seconds": @(seconds), @"warm_seconds": @(warm),
              @"device": [_sessions rebindDetail] ?: @"first"};
@@ -2001,11 +1999,29 @@ static BOOL PKSameWorkspace(PKWorkspace *a, PKWorkspace *b) {
                     return [PKOutcome delivery:PKDeliveryNotSent code:@"outside_target_pane" detail:nil];
     }
     [self forgetFrontKeepingControls:!check];
-    [self beginInputStealthPulse];
+    BOOL canTryQuietTouch = (!session && PKStealthScreenEnabled() && [_sessions hasAuthorizedThisLaunch] &&
+                             !workspace && !companionTask && !geometry.routesDisplay && !lockDisplay && _quietTouchState >= 0);
+    BOOL usedStealthPulse = NO;
+    BOOL usedQuietTouchProbe = NO;
+    if (!canTryQuietTouch) {
+        [self beginInputStealthPulse];
+        usedStealthPulse = YES;
+    }
     @try {
     if (!session) {
         PKOutcome *refused;
-        session = [self current:&generation outcome:&refused];
+        if (canTryQuietTouch) {
+            session = [self currentForRead:&generation outcome:&refused];
+            if (session) {
+                usedQuietTouchProbe = YES;
+            } else {
+                [self beginInputStealthPulse];
+                usedStealthPulse = YES;
+                session = [self current:&generation outcome:&refused];
+            }
+        } else {
+            session = [self current:&generation outcome:&refused];
+        }
         if (!session) return refused;
     }
     Class pathClass = NSClassFromString(@"XCPointerEventPath");
@@ -2104,12 +2120,23 @@ static BOOL PKSameWorkspace(PKWorkspace *a, PKWorkspace *b) {
     }];
     [context markDispatched];
     PKOutcome *outcome = [self await:context timeout:timeout started:started generation:generation];
+    if (usedQuietTouchProbe) {
+        if (outcome.delivery == PKDeliverySent) {
+            _quietTouchState = 1;
+        } else if (outcome.delivery == PKDeliveryNotSent) {
+            // This iOS build requires Automation Mode enabled during touch synthesis; mark -1 and retry immediately with pulse!
+            _quietTouchState = -1;
+            return [self touch:fingers timeout:timeout geometry:geometry session:nil generation:0 lockDisplay:lockDisplay check:check];
+        }
+    }
     if ((workspace || companionTask) &&
         (workspace != self.selectedWorkspace || companionTask != self.duoCompanionTask || !PKSameDisplay(geometry, self.displayGeometry)))
         return [PKOutcome delivery:PKDeliveryUnknown code:@"split_view_changed_after_dispatch" detail:@"verify where the gesture landed"];
     return outcome;
     } @finally {
-        [self endInputStealthPulse];
+        if (usedStealthPulse) {
+            [self endInputStealthPulse];
+        }
     }
 }
 
@@ -2205,6 +2232,46 @@ static BOOL PKSameWorkspace(PKWorkspace *a, PKWorkspace *b) {
     return data.length ? data : nil;
 }
 
+- (nullable NSData *)fastLiveJPEGFrame {
+    if (![_sessions hasAuthorizedThisLaunch] || self.screenLocked || [self isPokiFrontApp]) return nil;
+    if (self.selectedWorkspace != nil || self.duoCompanionTask != nil) return nil;
+    @try {
+        PKDisplayGeometry geometry = self.sampleTargetDisplay;
+        if (geometry.routesDisplay || CGRectIsEmpty(geometry.bounds) || geometry.orientation == UIInterfaceOrientationUnknown) {
+            return nil;
+        }
+        PKOutcome *refused = nil;
+        uint64_t generation = 0;
+        id session = [self currentForRead:&generation outcome:&refused];
+        id proxy = [session daemonProxy];
+        id screen = PKAutomationScreen(geometry);
+        if (!proxy || !screen || ![screen respondsToSelector:@selector(displayID)]) return nil;
+        long long display = [screen displayID];
+        dispatch_semaphore_t got = dispatch_semaphore_create(0);
+        __block NSData *raw = nil;
+        [proxy _XCT_requestScreenshotOfScreenWithID:display withRect:CGRectNull uti:@"public.jpeg" compressionQuality:0.34 withReply:^(NSData *value, __unused NSError *error) {
+            raw = value;
+            dispatch_semaphore_signal(got);
+        }];
+        if (dispatch_semaphore_wait(got, dispatch_time(DISPATCH_TIME_NOW, 450 * NSEC_PER_MSEC)) != 0 || !raw.length) {
+            return nil;
+        }
+        NSData *upright = PKCropped(raw, geometry.bounds, geometry, screen);
+        if (!upright.length) return nil;
+        @synchronized (self) {
+            _targetGeneration = generation;
+            _capturedGeometry = geometry;
+            _capturedViewport = CGRectNull;
+            _viewport = CGRectNull;
+            _viewportNoted = YES;
+            _viewportInputs = _inputs;
+        }
+        return upright;
+    } @catch (__unused NSException *e) {
+        return nil;
+    }
+}
+
 - (nullable NSData *)screenshot:(NSString **)code {
     return [self screenshot:code refreshViewport:YES];
 }
@@ -2252,9 +2319,10 @@ static BOOL PKSameWorkspace(PKWorkspace *a, PKWorkspace *b) {
                 request = ++_duoCaptureRequest;
                 _capturedDisplay = nil;
             }
-            // Session readiness itself takes a screenshot. Reuse its session here
-            // without recursively starting another readiness check.
-            session = [_sessions prepare:NULL];
+            // Session readiness itself takes a screenshot. Reuse quiet session when authorized.
+            session = (PKStealthScreenEnabled() && [_sessions hasAuthorizedThisLaunch])
+                ? ([_sessions openWithoutAutomation:NULL] ?: [_sessions prepare:NULL])
+                : [_sessions prepare:NULL];
             generation = _sessions.generation;
             if (![self refreshDuoFullScreenGeometryForSession:session generation:generation error:code]) return nil;
             sceneRevBefore = self.sceneDisplayGeometry.orientationRevision;
@@ -2661,7 +2729,7 @@ static const int PKFrontKey = -1;
     if (CGRectIsNull(display.peer)) return NO;
     PKOutcome *refused;
     uint64_t generation = 0;
-    id session = [self current:&generation outcome:&refused];
+    id session = [self currentForRead:&generation outcome:&refused];
     if (!session) return NO;
     id ax = [self accessibilityFor:generation];
     PKWorkspace *target = PKBounded(PKFrontKey, PKFrontSeconds, NULL, ^id {
@@ -3134,7 +3202,7 @@ static const int PKFrontKey = -1;
         if (self.hasSelectedPane || self.hasDuoCompanionTask || self.isPokiSceneVisible) return self.displayGeometry;
         PKOutcome *refused;
         uint64_t generation = 0;
-        id session = [self current:&generation outcome:&refused];
+        id session = [self currentForRead:&generation outcome:&refused];
         if (![self refreshDuoFullScreenGeometryForSession:session generation:generation error:NULL])
             return (PKDisplayGeometry){CGRectZero, CGRectNull, CGSizeZero, CGAffineTransformIdentity,
                                        UIInterfaceOrientationUnknown, NO, YES, 0};
@@ -3574,7 +3642,7 @@ CGPoint PKWorkspaceLauncherPoint(NSDictionary<NSString *, NSArray<NSValue *> *> 
         if (self.selectedWorkspace != nil || self.duoCompanionTask != nil) return nil;
         PKOutcome *refused = nil;
         uint64_t generation = 0;
-        id session = [self current:&generation outcome:&refused];
+        id session = [self currentForRead:&generation outcome:&refused];
         if (!session) return nil;
         id ax = [self accessibilityFor:generation];
         if (!ax) return nil;
@@ -3749,17 +3817,33 @@ static NSString *PKDaemonReply(NSTimeInterval seconds, void (^send)(void (^)(NSE
     }
     [self forgetFront];
     @synchronized (self) { _targetOrientationSampledAt = 0; }
-    [self beginInputStealthPulse];
+    BOOL usedPulse = NO;
     @try {
         PKOutcome *refused;
         uint64_t generation = 0;
-        id session = [self current:&generation outcome:&refused];
+        id session = [self currentForRead:&generation outcome:&refused];
+        if (!session) {
+            [self beginInputStealthPulse];
+            usedPulse = YES;
+            session = [self current:&generation outcome:&refused];
+        }
         if (!session) return refused.code ?: @"no_session";
-        id proxy = [session daemonProxy];
+        id __block proxy = [session daemonProxy];
         BOOL launch = [action isEqualToString:@"launch"], activate = [action isEqualToString:@"activate"];
         if (!launch && !activate && ![action isEqualToString:@"terminate"]) return @"unknown_action";
         if (!launch && !activate) {
-            return PKDaemonReply(15, ^(void (^reply)(NSError *)) { [proxy _XCT_terminateApplicationWithBundleID:bundle completion:reply]; });
+            NSString *termErr = PKDaemonReply(15, ^(void (^reply)(NSError *)) { [proxy _XCT_terminateApplicationWithBundleID:bundle completion:reply]; });
+            if (termErr && !usedPulse) {
+                [self beginInputStealthPulse];
+                usedPulse = YES;
+                uint64_t g2 = 0;
+                id s2 = [self current:&g2 outcome:NULL];
+                if (s2) {
+                    proxy = [s2 daemonProxy];
+                    termErr = PKDaemonReply(15, ^(void (^reply)(NSError *)) { [proxy _XCT_terminateApplicationWithBundleID:bundle completion:reply]; });
+                }
+            }
+            return termErr;
         }
         BOOL (^inFront)(NSTimeInterval) = ^BOOL(NSTimeInterval seconds) {
             NSDate *by = [NSDate dateWithTimeIntervalSinceNow:seconds];
@@ -3773,7 +3857,6 @@ static NSString *PKDaemonReply(NSTimeInterval seconds, void (^send)(void (^)(NSE
         };
         BOOL sent = launch && !PKDaemonReply(15, ^(void (^reply)(NSError *)) { [proxy _XCT_terminateApplicationWithBundleID:bundle completion:reply]; });
         if (sent) {
-            // A launch sent while the old process is still exiting is answered but starts nothing.
             NSDate *by = [NSDate dateWithTimeIntervalSinceNow:5];
             NSTimeInterval exitPoll = 0.015;
             while ([by timeIntervalSinceNow] > 0 && [[self frontBundleID] isEqualToString:bundle]) {
@@ -3786,6 +3869,23 @@ static NSString *PKDaemonReply(NSTimeInterval seconds, void (^send)(void (^)(NSE
             NSString *code = PKDaemonReply(30, ^(void (^reply)(NSError *)) {
                 [proxy _XCT_launchApplicationWithBundleID:bundle arguments:@[] environment:@{} completion:reply];
             });
+            if (code && !usedPulse) {
+                [self beginInputStealthPulse];
+                usedPulse = YES;
+                uint64_t g2 = 0;
+                id s2 = [self current:&g2 outcome:NULL];
+                if (s2) {
+                    proxy = [s2 daemonProxy];
+                    code = PKDaemonReply(30, ^(void (^reply)(NSError *)) {
+                        [proxy _XCT_launchApplicationWithBundleID:bundle arguments:@[] environment:@{} completion:reply];
+                    });
+                }
+            }
+            // Drop any enabled Automation Mode BEFORE waiting up to 5-10 s for the app to come to front!
+            if (usedPulse) {
+                [self endInputStealthPulse];
+                usedPulse = NO;
+            }
             if (code) return sent ? @"not_in_front" : code;
             sent = YES;
             if (inFront(attempt ? 10 : 5)) return nil;
@@ -3794,7 +3894,9 @@ static NSString *PKDaemonReply(NSTimeInterval seconds, void (^send)(void (^)(NSE
     } @catch (NSException *e) {
         return [NSString stringWithFormat:@"%@: %@", e.name, e.reason];
     } @finally {
-        [self endInputStealthPulse];
+        if (usedPulse) {
+            [self endInputStealthPulse];
+        }
     }
 }
 
@@ -4099,7 +4201,7 @@ static NSString *PKDaemonReply(NSTimeInterval seconds, void (^send)(void (^)(NSE
     NSMutableDictionary *out = [NSMutableDictionary new];
     PKOutcome *refused;
     uint64_t generation = 0;
-    id session = [self current:&generation outcome:&refused];
+    id session = [self currentForRead:&generation outcome:&refused];
     if (!session) { out[@"error"] = refused.code ?: @"no_session"; return out; }
     NSTimeInterval t = NSProcessInfo.processInfo.systemUptime;
     id app = nil, ax = nil;

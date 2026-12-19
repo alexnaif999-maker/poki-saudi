@@ -641,8 +641,10 @@ final class FastVoiceActions {
     button home|volume_up|volume_down
     launch <bundle_id_or_name>
     wait <0..3000>
+    say "<spoken reply in user's language>"
     done
     Rules:
+    - If the user greets you, chats, or asks a question (about the screen or anything else) that needs a spoken answer, output `say "<concise natural spoken reply in the user's language>"` followed by `done`.
     - To open an app, output `launch <app_name_or_bundle_id>` directly (works even when Poki is in front). Never press `button home` to open an app.
     - Never output `launch` for an app that is already in front in Current screen.
     - Output strictly ONE `tap` per line; never put two refs on one `tap` line (two numbers after `tap` are parsed as raw screen coordinates).
@@ -716,6 +718,7 @@ final class FastVoiceActions {
 
     // Only emit catalog names and fixed categories. Model lines, labels, key values,
     // tool errors and transcripts can all contain private text.
+    private(set) var lastSpokenReply: String?
     var decisionLog: (@MainActor (String) -> Void)?
     /// Local-only private turn diagnostic hook: emitted only after the turn outcome is resolved so
     /// payment or safety refusals force full redaction before anything is persisted to disk.
@@ -1089,6 +1092,7 @@ final class FastVoiceActions {
         _ transcript: String,
         onEvent: @escaping @MainActor (FastVoiceActionEvent) -> Void
     ) async -> FastVoiceRunOutcome {
+        lastSpokenReply = nil
         let goal = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !goal.isEmpty else { return .completed }
         guard !permanentlyCancelled, !Task.isCancelled else { return .cancelled }
@@ -1579,9 +1583,31 @@ final class FastVoiceActions {
                         return dispatchedSameScreen ? .dispatched : .completed
 
                     case .rejected(let raw, let reason):
+                        let trimmedLine = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if trimmedLine.lowercased().hasPrefix("say ") {
+                            var spoken = String(trimmedLine.dropFirst(4)).trimmingCharacters(in: .whitespacesAndNewlines)
+                            if spoken.count >= 2,
+                               ((spoken.hasPrefix("\"") && spoken.hasSuffix("\"")) || (spoken.hasPrefix("'") && spoken.hasSuffix("'"))) {
+                                spoken = String(spoken.dropFirst().dropLast())
+                            }
+                            if !spoken.isEmpty {
+                                self.lastSpokenReply = [self.lastSpokenReply, spoken].compactMap { $0 }.joined(separator: " ")
+                                record("say")
+                                continue
+                            }
+                        }
+                        let firstWord = trimmedLine.split(whereSeparator: \.isWhitespace).first.map { $0.lowercased() } ?? ""
+                        let actionVerbs: Set<String> = ["tap", "type", "key", "scroll", "swipe", "scroll_to", "back", "button", "launch", "wait", "done"]
+                        if roundNumber == 1, turnExecutedActions == 0, completedActions.isEmpty,
+                           !actionVerbs.contains(firstWord), trimmedLine.count >= 4 {
+                            self.lastSpokenReply = trimmedLine
+                            record("say")
+                            stopStreamNow()
+                            return .completed
+                        }
                         record("unknown", reason: "invalid_action")
                         sawDivergenceOrRejection = true
-                        turnNotes.append("rejected '\(raw)': \(reason); output ONLY one valid line such as tap <ref>, tap @\"<exact_label>\", tap <x> <y>, or done")
+                        turnNotes.append("rejected '\(raw)': \(reason); output ONLY one valid line such as tap <ref>, tap @\"<exact_label>\", tap <x> <y>, say \"<reply>\", or done")
                         stopStreamNow()
 
                     case .action(let raw, let doAction, let targetDescription):
@@ -2265,8 +2291,8 @@ final class FastVoiceActions {
         let started = ProcessInfo.processInfo.systemUptime
         AppLog.shared.add("voice", "fast model start")
         let eventStream: AssistantMessageEventStream
-        if model.api == .googleGenerativeAI {
-            eventStream = try streamGeminiWithRetry(model: model, context: context, options: options)
+        if model.api == .googleGenerativeAI || model.api == .googleGeminiCli {
+            eventStream = try OrbitGeminiTransport.stream(model: model, context: context, options: options)
         } else {
             eventStream = try streamSimple(model: model, context: context, options: options)
         }

@@ -172,6 +172,7 @@ final class GeminiVoiceAdapter: VoiceSocketAdapter {
 
     func setupPayload() -> [String: Any] {
         let modelPath = model.hasPrefix("models/") ? model : "models/\(model)"
+        let isLegacyLive2 = model.lowercased().contains("2.0")
         let resolvedVoice = VoiceCatalog.resolve(voice.rawValue, for: .gemini)
         let declarations: [[String: Any]] = tools.compactMap { tool in
             guard let name = tool["name"] as? String,
@@ -179,10 +180,16 @@ final class GeminiVoiceAdapter: VoiceSocketAdapter {
             var declaration: [String: Any] = [
                 "name": name,
                 "description": description,
-                "behavior": resolvedToolBehavior(forName: name),
             ]
-            if let parameters = tool["parameters"] as? [String: Any] {
-                declaration["parametersJsonSchema"] = Self.stripSchemaMeta(parameters)
+            if !isLegacyLive2 {
+                declaration["behavior"] = resolvedToolBehavior(forName: name)
+            }
+            if let parameters = tool["parameters"] as? [String: Any],
+               let cleaned = OrbitGeminiTransport.cleanGeminiSchema(parameters, isRootObject: true) as? [String: Any] {
+                let topProps = cleaned["properties"] as? [String: Any]
+                if let topProps, !topProps.isEmpty {
+                    declaration["parameters"] = cleaned
+                }
             }
             return declaration
         }
@@ -196,7 +203,7 @@ final class GeminiVoiceAdapter: VoiceSocketAdapter {
                 ],
             ],
         ]
-        if thinkingLevel != .minimal {
+        if thinkingLevel != .minimal, !isLegacyLive2 {
             generationConfig["thinkingConfig"] = ["thinkingLevel": thinkingLevel.rawValue]
         }
         var setup: [String: Any] = [
@@ -383,9 +390,32 @@ final class GeminiVoiceAdapter: VoiceSocketAdapter {
                 ]]
             }
             if itemType == "message", let content = item["content"] as? [[String: Any]] {
-                // Gemini Live uses the dual-layer architecture and never pushes screenshots into realtimeInput.video.
-                if content.contains(where: { $0["type"] as? String == "input_image" }) {
-                    return []
+                let imageChunks: [[String: Any]] = content.compactMap { part in
+                    guard part["type"] as? String == "input_image" else { return nil }
+                    let raw = (part["image_url"] as? String) ?? (part["data"] as? String) ?? ""
+                    guard !raw.isEmpty else { return nil }
+                    var mime = (part["mime_type"] as? String) ?? "image/jpeg"
+                    var base64Data = raw
+                    if raw.hasPrefix("data:"), let comma = raw.firstIndex(of: ",") {
+                        let header = String(raw[raw.index(raw.startIndex, offsetBy: 5)..<comma])
+                        if let semi = header.firstIndex(of: ";") {
+                            let parsedMime = String(header[..<semi])
+                            if !parsedMime.isEmpty { mime = parsedMime }
+                        }
+                        base64Data = String(raw[raw.index(after: comma)...])
+                    }
+                    guard !base64Data.isEmpty else { return nil }
+                    return [
+                        "mimeType": mime,
+                        "data": base64Data,
+                    ]
+                }
+                if !imageChunks.isEmpty {
+                    return [[
+                        "realtimeInput": [
+                            "mediaChunks": imageChunks,
+                        ],
+                    ]]
                 }
                 let audioFrames: [[String: Any]] = content.compactMap { part in
                     guard part["type"] as? String == "input_audio",

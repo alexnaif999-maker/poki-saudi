@@ -50,6 +50,13 @@ final class PiLoop {
             includeThoughts: false,
             usesModelDefaultThinking: false
         )
+        static let liveGame = RequestOptions(
+            thinkingLevel: .off,
+            maxToolResultImages: 2,
+            googleMediaResolution: .low,
+            includeThoughts: false,
+            usesModelDefaultThinking: false
+        )
 
         nonisolated func resolvedThinkingLevel(for model: Model) -> PiSwiftAgent.ThinkingLevel {
             if !model.reasoning || PiLoop.isFastNoThinkingOpenAIModel(model.id) {
@@ -424,9 +431,11 @@ final class PiLoop {
               var dict = (try? JSONSerialization.jsonObject(with: rawData)) as? [String: Any] else {
             return payload
         }
-        var generationConfig = (dict["generationConfig"] as? [String: Any]) ?? [:]
+        let hasCloudCodeWrapper = dict["request"] is [String: Any]
+        var inner = (dict["request"] as? [String: Any]) ?? dict
+        var generationConfig = (inner["generationConfig"] as? [String: Any]) ?? [:]
         var changed = false
-        if let resolution = options.googleMediaResolution {
+        if let resolution = options.googleMediaResolution, !hasCloudCodeWrapper {
             generationConfig["mediaResolution"] = resolution.rawValue
             changed = true
         }
@@ -437,7 +446,12 @@ final class PiLoop {
             changed = true
         }
         guard changed else { return payload }
-        dict["generationConfig"] = generationConfig
+        inner["generationConfig"] = generationConfig
+        if hasCloudCodeWrapper {
+            dict["request"] = inner
+        } else {
+            dict = inner
+        }
         guard let encoded = try? JSONSerialization.data(withJSONObject: dict, options: [.sortedKeys]) else {
             return payload
         }
@@ -627,8 +641,8 @@ final class PiLoop {
                         trace.record("model_request", "boundary=provider_handoff")
                     }
                 }
-                if model.api == .googleGenerativeAI {
-                    return try streamGeminiWithRetry(model: model, context: Context(messages: messages), options: options)
+                if model.api == .googleGenerativeAI || model.api == .googleGeminiCli {
+                    return try OrbitGeminiTransport.stream(model: model, context: Context(messages: messages), options: options)
                 }
                 return try streamSimple(model: model, context: Context(messages: messages), options: options)
             },
@@ -855,6 +869,18 @@ final class PiLoop {
     }
 
     private nonisolated static func result(_ answer: PokiCore.ToolAnswer) -> AgentToolResult {
+        if let jpeg = answer.jpeg,
+           (SpeedOptions.liveGameMode || CoreConfig.isKnownRealtimeGameBundle(answer.readApp)),
+           let prev = OrbitLiveVisionStream.shared.consumeMotionPair(maxAge: 0.90),
+           prev != jpeg {
+            let motionHeader = "[LIVE STREAM MOTION PAIR: Image 1 = ~140ms earlier, Image 2 = NOW. Track target movement vector & crosshair delta directly from Image 1 -> Image 2]\n"
+            let content: [ContentBlock] = [
+                .text(TextContent(text: motionHeader + answer.text)),
+                .image(ImageContent(data: prev.base64EncodedString(), mimeType: "image/jpeg")),
+                .image(ImageContent(data: jpeg.base64EncodedString(), mimeType: "image/jpeg"))
+            ]
+            return AgentToolResult(content: content, isError: answer.isError)
+        }
         var content: [ContentBlock] = [.text(TextContent(text: answer.text))]
         if let jpeg = answer.jpeg { content.append(.image(ImageContent(data: jpeg.base64EncodedString(), mimeType: "image/jpeg"))) }
         return AgentToolResult(content: content, isError: answer.isError)

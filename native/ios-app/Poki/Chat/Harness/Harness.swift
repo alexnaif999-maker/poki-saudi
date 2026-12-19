@@ -80,6 +80,19 @@ enum Harness {
         return .both
     }
 
+    private static let liveGameCombatClause = """
+
+    LIVE REAL-TIME VISION & COMBAT GAMING MODE IS ACTIVE:
+    - You are connected to a continuous live frame stream (zero screenshot stall, zero Accessibility Tree delay). When two frames are attached, Image 1 is ~140 ms earlier and Image 2 is NOW — read enemy/crosshair velocity and lead moving targets!
+    - Frame pixels match logical screen coordinates [x, y] 1:1 (including landscape 3D games like PUBG Mobile, e.g. ~874x402 or ~932x430). Never ask for element numbers in 3D games — act directly on visual HUD controls and enemy positions!
+    - Use `multi_touch` inside `do` to perform simultaneous multi-finger combat maneuvers in a single action (just like a pro claw player):
+      Example (move forward-left + sweep aim onto target + fire):
+      `{"actions": [{"multi_touch": [{"from": [140, 295], "to": [115, 205], "ms": 320}, {"from": [540, 210], "to": [598, 194], "ms": 220}, {"x": 765, "y": 285, "ms": 260, "delay_ms": 60}]}], "intent": "Move, aim at enemy, and fire"}`
+    - Use `burst_tap` for rapid semi-auto firing, melee combos, or fighting-game combos:
+      `{"actions": [{"burst_tap": {"x": 765, "y": 285, "count": 6, "interval_ms": 38, "hold_ms": 16}}], "intent": "Rapid fire burst"}`
+    - Chain multiple rapid combat steps without hesitation and keep executing continuously while playing!
+    """
+
     private static let unrestrictedTurboClause = """
 
     IMPORTANT — UNRESTRICTED ULTRA-TURBO MODE IS ACTIVE (Owner explicitly enabled zero-confirmation control):
@@ -96,6 +109,14 @@ enum Harness {
         }
         if ApprovalClassifier.mode == .off {
             text += unrestrictedTurboClause
+        }
+        let lowerTask = task.lowercased()
+        if SpeedOptions.liveGameMode
+            || lowerTask.contains("ببجي") || lowerTask.contains("pubg")
+            || lowerTask.contains("العب") || lowerTask.contains("لعب")
+            || lowerTask.contains("قتال") || lowerTask.contains("كود")
+            || lowerTask.contains("فري فاير") || lowerTask.contains("play") {
+            text += liveGameCombatClause
         }
         let language = replyExamplesLanguage(for: task)
         guard language != .both,

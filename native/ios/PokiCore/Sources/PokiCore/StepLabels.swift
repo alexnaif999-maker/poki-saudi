@@ -38,6 +38,8 @@ extension Computer {
             if let e = target(spec), let name = Self.name(of: e) { return "Scroll to “\(name)”" }
             return "Scroll"
         }
+        if action["multi_touch"] != nil { return "Multi-touch combat gesture" }
+        if action["burst_tap"] != nil { return "Rapid burst tap" }
         if action["drag"] != nil { return "Drag" }
         if action["adjust"] != nil { return "Adjust" }
         if let spec = action["pinch"] {

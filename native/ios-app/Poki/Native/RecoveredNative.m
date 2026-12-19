@@ -335,26 +335,36 @@ static NSArray<NSString *> *SRSelectorsWith(Class cls, NSString *part) {
     BOOL paused = NO;
     static SEL directSel = NULL;
     static SEL proxySel = NULL;
+    static SEL remoteProxySel = NULL;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         directSel = NSSelectorFromString(@"disableAutomationModeWithError:");
         proxySel = NSSelectorFromString(@"_XCT_disableAutomationModeWithReply:");
+        remoteProxySel = NSSelectorFromString(@"remoteObjectProxy");
     });
     if ([session respondsToSelector:directSel] && SRABI(session, directSel, "B", @[@"^@"])) {
         NSError *err = nil;
         paused = ((BOOL (*)(id, SEL, NSError **))objc_msgSend)(session, directSel, &err);
     } else {
         id proxy = [session respondsToSelector:@selector(daemonProxy)] ? [session daemonProxy] : nil;
-        NSMethodSignature *sig = [proxy methodSignatureForSelector:proxySel];
+        NSMethodSignature *sig = proxy ? [proxy methodSignatureForSelector:proxySel] : nil;
+        if (!sig && [session respondsToSelector:@selector(connection)]) {
+            id conn = [session connection];
+            if (conn && [conn respondsToSelector:remoteProxySel]) {
+                proxy = ((id (*)(id, SEL))objc_msgSend)(conn, remoteProxySel);
+                sig = proxy ? [proxy methodSignatureForSelector:proxySel] : nil;
+            }
+        }
         if (proxy && sig && sig.numberOfArguments == 3 && !strcmp([sig getArgumentTypeAtIndex:2], "@?")) {
             dispatch_semaphore_t done = dispatch_semaphore_create(0);
             __block BOOL answered = NO;
-            void (^reply)(NSError *) = ^(__unused NSError *replyErr) {
+            // Must be 0-argument `void (^)(void)` (`v@?`) to match NSXPCConnection's wire protocol signature!
+            void (^reply)(void) = ^{
                 answered = YES;
                 dispatch_semaphore_signal(done);
             };
             ((void (*)(id, SEL, id))objc_msgSend)(proxy, proxySel, reply);
-            dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC));
+            dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 450 * NSEC_PER_MSEC));
             paused = answered;
         }
     }
@@ -375,13 +385,10 @@ static NSArray<NSString *> *SRSelectorsWith(Class cls, NSString *part) {
         [_lifecycleLock unlock];
         if (!active) return YES;
         if ([self disableAutomationOnSessionLocked:session]) return YES;
-        // On iOS 27+, XCTRunnerDaemonSession has no disableAutomationMode selector; invalidating the
-        // owned connection makes testmanagerd run disableAutomationModeForClient: immediately and removes
-        // SpringBoard's dimming curtain + "Automation Running" text without asking for the passcode again.
-        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27) {
-            return [self close];
-        }
-        return NO;
+        // Fallback across ALL iOS versions (18..27+): when in-place disableAutomationMode is unavailable
+        // or unanswered, invalidating the owned connection makes testmanagerd run disableAutomationModeForClient:
+        // immediately, clearing SpringBoard's dark dimming curtain + "Automation Running" text with no re-auth.
+        return [self close];
     } @finally {
         [_prepareLock unlock];
     }
@@ -397,11 +404,8 @@ static NSArray<NSString *> *SRSelectorsWith(Class cls, NSString *part) {
         [_lifecycleLock unlock];
         if (!active) return NO;
         if ([self disableAutomationOnSessionLocked:session]) return YES;
-        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27) {
-            if (stillIdle && !stillIdle()) return NO;
-            return [self close];
-        }
-        return NO;
+        if (stillIdle && !stillIdle()) return NO;
+        return [self close];
     } @finally {
         [_prepareLock unlock];
     }

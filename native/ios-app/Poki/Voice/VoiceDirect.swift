@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import NaturalLanguage
 import Foundation
 import Speech
@@ -515,16 +516,48 @@ struct OpeningSpeech {
 @MainActor
 final class OrbitVoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     static let shared = OrbitVoiceSpeaker()
+    nonisolated static let autoSpeakKey = "voice.autoSpeakReplies"
+    nonisolated static let stateChanged = Notification.Name("OrbitVoiceSpeakerStateChanged")
+
+    static var autoSpeakChatReplies: Bool {
+        get {
+            if let explicit = UserDefaults.standard.object(forKey: autoSpeakKey) as? Bool {
+                return explicit
+            }
+            return true
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: autoSpeakKey)
+            if !newValue { shared.stop() }
+            NotificationCenter.default.post(name: stateChanged, object: nil)
+        }
+    }
+
     private let synthesizer = AVSpeechSynthesizer()
     private var audioPlayer: AVAudioPlayer?
     private var neuralTask: Task<Void, Never>?
     private var speechGeneration: UInt64 = 0
+    private(set) var isSpeaking = false {
+        didSet {
+            if oldValue != isSpeaking {
+                NotificationCenter.default.post(name: Self.stateChanged, object: nil)
+            }
+        }
+    }
     var onFinished: (() -> Void)?
 
     override init() {
         super.init()
         synthesizer.usesApplicationAudioSession = true
         synthesizer.delegate = self
+    }
+
+    /// Forces loud bottom/stereo iPhone speaker whenever iOS routes `.voiceChat` / `.playAndRecord` to the quiet top earpiece,
+    /// while leaving AirPods, Bluetooth, and wired headsets untouched.
+    static func forceLoudspeakerIfReceiver(_ session: AVAudioSession = .sharedInstance()) {
+        if session.currentRoute.outputs.contains(where: { $0.portType == .builtInReceiver }) {
+            try? session.overrideOutputAudioPort(.speaker)
+        }
     }
 
     /// Builds a valid 44-byte RIFF/WAVE container around raw 16-bit signed little-endian mono PCM (e.g. 24 kHz from Gemini Native Audio).
@@ -602,58 +635,24 @@ final class OrbitVoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPla
             ["role": "user", "parts": [["text": promptText]]],
         ]
 
-        // 1. Direct Google AI Studio key if present (`gemini-2.5-flash-preview-tts`)
-        if let apiKey = ModelKeys.key(.gemini, storage: storage), !apiKey.isEmpty {
-            for modelID in ["gemini-2.5-flash-preview-tts", "gemini-2.5-flash"] {
-                guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(modelID):generateContent") else { continue }
-                var req = URLRequest(url: url, timeoutInterval: 10)
-                req.httpMethod = "POST"
-                req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
-                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                req.httpBody = try? JSONSerialization.data(withJSONObject: [
-                    "contents": contents,
-                    "generationConfig": generationConfig,
-                ])
-                if let (data, resp) = try? await URLSession.shared.data(for: req),
-                   let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                   let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                   let wav = extractGeminiInlineAudio(from: json) {
-                    return wav
-                }
-            }
-        }
-
-        // 2. Signed-in Google OAuth (Antigravity / Cloud Code Assist)
-        if GeminiAccount.isSignedIn(storage: storage),
-           let rawCred = await GeminiAccount.apiCredential(service: storage.keychainService),
-           let credData = rawCred.data(using: .utf8),
-           let credJSON = (try? JSONSerialization.jsonObject(with: credData)) as? [String: Any],
-           let token = credJSON["token"] as? String,
-           let projectId = credJSON["projectId"] as? String,
-           !token.isEmpty {
-            for endpoint in GeminiAccount.antigravityEndpoints {
-                for modelID in ["gemini-2.5-flash-preview-tts", "gemini-2.5-flash"] {
-                    guard let url = URL(string: "\(endpoint)/v1internal:generateContent") else { continue }
-                    var req = URLRequest(url: url, timeoutInterval: 10)
-                    req.httpMethod = "POST"
-                    req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-                    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                    req.setValue("antigravity/1.21.9 darwin/arm64", forHTTPHeaderField: "User-Agent")
-                    req.httpBody = try? JSONSerialization.data(withJSONObject: [
-                        "project": projectId,
-                        "model": modelID,
-                        "request": [
-                            "contents": contents,
-                            "generationConfig": generationConfig,
-                        ],
-                    ])
-                    if let (data, resp) = try? await URLSession.shared.data(for: req),
-                       let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                       let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                       let wav = extractGeminiInlineAudio(from: json) {
-                        return wav
-                    }
-                }
+        // Direct Google AI Studio key if present (`gemini-2.5-flash-preview-tts`).
+        // Note: Cloud Code Assist (`v1internal`) does not serve AUDIO modality, so OAuth accounts skip directly
+        // to zero-latency Studio Neural Cloud TTS below without wasting 5s on failed v1internal calls.
+        if let apiKey = ModelKeys.key(.gemini, storage: storage), !apiKey.isEmpty, !apiKey.hasPrefix("{") {
+            guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent") else { return nil }
+            var req = URLRequest(url: url, timeoutInterval: 5.5)
+            req.httpMethod = "POST"
+            req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: [
+                "contents": contents,
+                "generationConfig": generationConfig,
+            ])
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+               let wav = extractGeminiInlineAudio(from: json) {
+                return wav
             }
         }
         return nil
@@ -684,7 +683,155 @@ final class OrbitVoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPla
         return data
     }
 
-    /// Synthesizes audio using the currently selected chat model's own native neural voice whenever available.
+    /// Zero-key Microsoft Edge Studio Neural Saudi Arabic / Multilingual WebSocket TTS (`ar-SA-HamedNeural` / `ar-SA-ZariyahNeural`).
+    private static func synthesizeEdgeStudioNeuralVoice(_ text: String, storage: PokiStorage = .live) async -> Data? {
+        let trimmed = String(text.prefix(1600)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let isAr = containsArabic(trimmed)
+        let activeProvider = ModelKeys.selectedProvider(in: storage)
+        let prefersFemale: Bool = {
+            if activeProvider == .gemini {
+                let v = VoiceCatalog.voice(for: .gemini, in: storage).apiName.lowercased()
+                return ["aoede", "kore", "leda", "zephyr", "callirrhoe", "autonoe"].contains(v)
+            }
+            let v = VoiceCatalog.voice(for: .realtimeAPI, in: storage).rawValue.lowercased()
+            return ["marin", "shimmer", "coral", "nova", "sage", "ballad"].contains(v)
+        }()
+        let voiceName: String
+        let xmlLang: String
+        if isAr {
+            voiceName = prefersFemale ? "ar-SA-ZariyahNeural" : "ar-SA-HamedNeural"
+            xmlLang = "ar-SA"
+        } else {
+            voiceName = prefersFemale ? "en-US-AvaMultilingualNeural" : "en-US-AndrewMultilingualNeural"
+            xmlLang = "en-US"
+        }
+
+        let trustedToken = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
+        let winEpochOffset: Double = 11_644_473_600
+        let roundedSeconds = floor((Date().timeIntervalSince1970 + winEpochOffset) / 300.0) * 300.0
+        let ticks = Int64(roundedSeconds * 10_000_000.0)
+        let gecHash = SHA256.hash(data: Data("\(ticks)\(trustedToken)".utf8))
+            .map { String(format: "%02X", $0) }.joined()
+        let reqID = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let urlStr = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=\(trustedToken)&Sec-MS-GEC=\(gecHash)&Sec-MS-GEC-Version=1-130.0.2849.68&ConnectionId=\(reqID)"
+        guard let url = URL(string: urlStr) else { return nil }
+
+        var wsReq = URLRequest(url: url, timeoutInterval: 4.0)
+        wsReq.setValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0", forHTTPHeaderField: "User-Agent")
+        wsReq.setValue("chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold", forHTTPHeaderField: "Origin")
+        wsReq.setValue("no-cache", forHTTPHeaderField: "Pragma")
+        wsReq.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+
+        let escaped = trimmed
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&apos;")
+
+        let configMsg = "Content-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n{\"context\":{\"synthesis\":{\"audio\":{\"metadataoptions\":{\"sentenceBoundaryEnabled\":\"false\",\"wordBoundaryEnabled\":\"false\"},\"outputFormat\":\"audio-24khz-48kbitrate-mono-mp3\"}}}}"
+        let ssmlMsg = "X-RequestId:\(reqID)\r\nContent-Type:application/ssml+xml\r\nPath:ssml\r\n\r\n<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='\(xmlLang)'><voice name='\(voiceName)'><prosody pitch='+0Hz' rate='+4%' volume='+0%'>\(escaped)</prosody></voice></speak>"
+
+        let task = URLSession.shared.webSocketTask(with: wsReq)
+        task.resume()
+        let watchdog = Task {
+            try? await Task.sleep(for: .milliseconds(4200))
+            if !Task.isCancelled { task.cancel(with: .goingAway, reason: nil) }
+        }
+        defer {
+            watchdog.cancel()
+            task.cancel(with: .normalClosure, reason: nil)
+        }
+
+        do {
+            try await task.send(.string(configMsg))
+            try await task.send(.string(ssmlMsg))
+            var mp3 = Data()
+            let headerMarker = Data("Path:audio\r\n".utf8)
+            while !Task.isCancelled {
+                let msg = try await task.receive()
+                switch msg {
+                case .string(let s):
+                    if s.contains("Path:turn.end") {
+                        return mp3.count > 256 ? mp3 : nil
+                    }
+                case .data(let d):
+                    if d.count > 2 {
+                        let hdrLen = (Int(d[0]) << 8) | Int(d[1])
+                        let audioStart = 2 + hdrLen
+                        if audioStart <= d.count {
+                            let hdrSlice = d.subdata(in: 2..<audioStart)
+                            if hdrSlice.range(of: headerMarker) != nil {
+                                mp3.append(d.subdata(in: audioStart..<d.count))
+                            }
+                        }
+                    }
+                @unknown default:
+                    break
+                }
+            }
+        } catch {
+            return nil
+        }
+        return nil
+    }
+
+    /// Zero-key Google Neural Cloud MP3 TTS fallback (`translate_tts`, chunked cleanly on sentence/word boundaries).
+    private static func synthesizeGoogleCloudNeuralMP3(_ text: String) async -> Data? {
+        let trimmed = String(text.prefix(1000)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let lang: String = {
+            if containsArabic(trimmed) { return "ar" }
+            let rec = NLLanguageRecognizer()
+            rec.processString(trimmed)
+            return rec.dominantLanguage?.rawValue.split(separator: "-").first.map(String.init) ?? "en"
+        }()
+
+        // Split into <= 170 char chunks at sentence/space boundaries so multi-sentence replies play seamlessly
+        var chunks: [String] = []
+        var current = ""
+        for word in trimmed.split(whereSeparator: \.isWhitespace) {
+            let token = String(word)
+            if current.isEmpty {
+                current = String(token.prefix(170))
+            } else if current.count + 1 + token.count <= 170 {
+                current += " " + token
+            } else {
+                chunks.append(current)
+                current = String(token.prefix(170))
+            }
+            if let last = current.last, ".!؟?،;
+".contains(last), current.count >= 45 {
+                chunks.append(current)
+                current = ""
+            }
+            if chunks.count >= 6 { break }
+        }
+        if !current.isEmpty, chunks.count < 6 { chunks.append(current) }
+        guard !chunks.isEmpty else { return nil }
+
+        var combinedMP3 = Data()
+        for piece in chunks {
+            guard !Task.isCancelled,
+                  let encoded = piece.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                  let url = URL(string: "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=\(lang)&q=\(encoded)") else {
+                continue
+            }
+            var req = URLRequest(url: url, timeoutInterval: 3.5)
+            req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", forHTTPHeaderField: "User-Agent")
+            guard let (data, resp) = try? await URLSession.shared.data(for: req),
+                  let http = resp as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  data.count > 256 else {
+                return combinedMP3.count > 256 ? combinedMP3 : nil
+            }
+            combinedMP3.append(data)
+        }
+        return combinedMP3.count > 256 ? combinedMP3 : nil
+    }
+
+    /// Synthesizes audio using the currently selected chat model's own native neural voice (or studio Saudi/Multilingual Neural TTS on OAuth-only accounts).
     static func synthesizeNativeModelAudio(for cleanedText: String, storage: PokiStorage = .live) async -> Data? {
         guard !cleanedText.isEmpty else { return nil }
         let active = ModelKeys.selectedProvider(in: storage)
@@ -698,6 +845,14 @@ final class OrbitVoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPla
         default:
             if let audio = await synthesizeOpenAINativeVoice(cleanedText, storage: storage) { return audio }
             if let audio = await synthesizeGeminiNativeVoice(cleanedText, storage: storage) { return audio }
+        }
+        // OAuth-only accounts (Antigravity Gemini, ChatGPT Codex, Copilot, Claude, OpenRouter):
+        // deliver rich human Studio Neural Saudi Arabic / Multilingual speech!
+        if let edgeMP3 = await synthesizeEdgeStudioNeuralVoice(cleanedText, storage: storage) {
+            return edgeMP3
+        }
+        if let googleMP3 = await synthesizeGoogleCloudNeuralMP3(cleanedText) {
+            return googleMP3
         }
         return nil
     }
@@ -777,6 +932,7 @@ final class OrbitVoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPla
                 options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP, .duckOthers]
             )
             try session.setActive(true)
+            forceLoudspeakerIfReceiver(session)
         } catch {
             try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
             try? session.setActive(true)
@@ -786,18 +942,24 @@ final class OrbitVoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPla
     func speak(_ rawText: String, keepCurrentSession: Bool = false) {
         let cleaned = Self.cleanForSpeech(rawText)
         guard !cleaned.isEmpty else {
+            isSpeaking = false
             onFinished?()
             return
         }
         stop()
+        isSpeaking = true
         speechGeneration &+= 1
         let gen = speechGeneration
         neuralTask = Task { @MainActor [weak self] in
             guard let self, self.speechGeneration == gen else { return }
-            if let wavData = await Self.synthesizeNativeModelAudio(for: cleaned),
+            if let audioData = await Self.synthesizeNativeModelAudio(for: cleaned),
                self.speechGeneration == gen, !Task.isCancelled {
-                if !keepCurrentSession { Self.activatePlaybackAudioSession() }
-                if let player = try? AVAudioPlayer(data: wavData) {
+                if !keepCurrentSession {
+                    Self.activatePlaybackAudioSession()
+                } else {
+                    Self.forceLoudspeakerIfReceiver()
+                }
+                if let player = try? AVAudioPlayer(data: audioData) {
                     player.delegate = self
                     player.volume = 1.0
                     player.prepareToPlay()
@@ -808,7 +970,11 @@ final class OrbitVoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPla
                 }
             }
             guard self.speechGeneration == gen, !Task.isCancelled else { return }
-            if !keepCurrentSession { Self.activatePlaybackAudioSession() }
+            if !keepCurrentSession {
+                Self.activatePlaybackAudioSession()
+            } else {
+                Self.forceLoudspeakerIfReceiver()
+            }
             let utterance = AVSpeechUtterance(string: cleaned)
             utterance.voice = Self.bestVoice(for: cleaned)
             utterance.rate = 0.51
@@ -824,17 +990,26 @@ final class OrbitVoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPla
         audioPlayer?.stop()
         audioPlayer = nil
         synthesizer.stopSpeaking(at: .immediate)
+        isSpeaking = false
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor in
             if self.audioPlayer === player { self.audioPlayer = nil }
-            self.onFinished?()
+            self.isSpeaking = false
+            let cb = self.onFinished
+            self.onFinished = nil
+            cb?()
         }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.onFinished?() }
+        Task { @MainActor in
+            self.isSpeaking = false
+            let cb = self.onFinished
+            self.onFinished = nil
+            cb?()
+        }
     }
 }
 

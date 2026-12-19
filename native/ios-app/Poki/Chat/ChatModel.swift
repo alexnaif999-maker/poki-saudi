@@ -1203,7 +1203,7 @@ final class ChatModel {
     }
 
     private func modelLoop(provider: ModelProvider, model: Model, inSplitView: Bool, sessionID: String) -> PiLoop {
-        let desiredOptions: PiLoop.RequestOptions = SpeedOptions.turbo ? .turbo : .standard
+        let desiredOptions: PiLoop.RequestOptions = SpeedOptions.liveGameMode ? .liveGame : (SpeedOptions.turbo ? .turbo : .standard)
         let changedWorkspace = loop.map { $0.inSplitView != inSplitView } ?? false
         if let loop, loop.provider == provider, loop.model.id == model.id,
            loop.model.baseUrl == model.baseUrl, loop.model.provider == model.provider, loop.model.api == model.api,
@@ -1462,6 +1462,13 @@ final class ChatModel {
             // task succeeded, else the task itself. A failure's summary under Done would read as success.
             app.chatTaskEnded(reply: reply, session: sessionID, acted: toolCalls > 0, inSplitView: usesSplitView,
                               result: taskResult.flatMap { $0.success ? $0.summary : nil }, task: taskText, localTask: localTask)
+            if kind == .poki, !isSample, !isDemo, requester == nil,
+               OrbitVoiceSpeaker.autoSpeakChatReplies,
+               !app.voice.isOn,
+               let spokenText = reply ?? taskResult?.summary,
+               !spokenText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                OrbitVoiceSpeaker.shared.speak(spokenText, keepCurrentSession: false)
+            }
         }
     }
 
@@ -1511,6 +1518,7 @@ final class ChatModel {
         task?.cancel()
         // A question waiting for its answer holds the task: it ends unanswered.
         endQuestion(nil)
+        OrbitVoiceSpeaker.shared.stop()
         // A browser step waiting for a page or for the owner ends too.
         PokiBrowser.shared.taskStopped()
         answerContext(nil)

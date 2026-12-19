@@ -19,7 +19,7 @@ import Foundation
 /// this order: `perform` sends it as that and the approval check (`Computer.sensitive`) judges it as
 /// that, so a new kind of action is not sent before both say what it does.
 enum ActionKind: String, CaseIterable {
-    case run, path, tap, type, back, handoff, key, swipe, scrollTo = "scroll_to", longPress = "long_press", drag, adjust, pinch, button, launch, waitUntil = "wait_until", wait
+    case run, path, multiTouch = "multi_touch", burstTap = "burst_tap", tap, type, back, handoff, key, swipe, scrollTo = "scroll_to", longPress = "long_press", drag, adjust, pinch, button, launch, waitUntil = "wait_until", wait
 
     init?(_ action: JSON) {
         guard let kind = Self.allCases.first(where: { action[$0.rawValue] != nil }) else { return nil }
@@ -29,7 +29,7 @@ enum ActionKind: String, CaseIterable {
     /// It sends touches or keys to the app in front, so the screen may change.
     var movesScreen: Bool {
         switch self {
-        case .tap, .type, .back, .key, .swipe, .scrollTo, .longPress, .drag, .adjust, .pinch: true
+        case .multiTouch, .burstTap, .tap, .type, .back, .key, .swipe, .scrollTo, .longPress, .drag, .adjust, .pinch: true
         case .run, .path, .handoff, .button, .launch, .waitUntil, .wait: false
         }
     }
@@ -48,7 +48,7 @@ enum ActionKind: String, CaseIterable {
     /// have changed the screen in the same do, it is judged again on a read of the screen it lands on.
     func presses(_ action: JSON) -> Bool {
         switch self {
-        case .tap, .back, .swipe, .scrollTo, .longPress, .drag, .adjust, .pinch: true
+        case .multiTouch, .burstTap, .tap, .back, .swipe, .scrollTo, .longPress, .drag, .adjust, .pinch: true
         case .type: action["ref"] != nil
         case .run, .path, .handoff, .key, .button, .launch, .waitUntil, .wait: false
         }
@@ -402,6 +402,103 @@ extension Computer {
             runEndedOnARead = false
             let text = try await runPath(spec, until: until)
             return (runEndedOnARead ? "run_read" : "run", text)
+        case .multiTouch:
+            let rawFingers = spec.array ?? spec["fingers"]?.array ?? []
+            guard !rawFingers.isEmpty, rawFingers.count <= 5 else {
+                throw ActionFailure(message: "multi_touch takes an array of 1 to 5 simultaneous finger objects, e.g. [{\"from\": [130, 290], \"to\": [130, 210], \"ms\": 260}, {\"x\": 770, \"y\": 285, \"ms\": 180}]", delivery: .notSent)
+            }
+            var pointerSources: [JSON] = []
+            var summaries: [String] = []
+            var maxDurationSec: Double = 0.1
+            for (idx, fingerSpec) in rawFingers.enumerated() {
+                let delayMs = min(1500, max(0, fingerSpec["delay_ms"]?.double ?? 0))
+                let holdBeforeMs = min(2000, max(0, fingerSpec["hold_ms"]?.double ?? 0))
+                var steps: [JSON] = []
+                if fingerSpec["from"] != nil && fingerSpec["to"] != nil {
+                    let rawFrom = try point(fingerSpec["from"], fastVoiceDirect: true)
+                    let rawTo = try point(fingerSpec["to"], fastVoiceDirect: true)
+                    let safeFrom = try avoidDynamicIsland(rawFrom).point
+                    let safeTo = try avoidDynamicIsland(rawTo).point
+                    let moveMs = min(3000, max(25, fingerSpec["ms"]?.double ?? 220))
+                    let restMs = min(1500, max(0, fingerSpec["rest_ms"]?.double ?? 0))
+                    steps.append(["type": "pointerMove", "duration": 0, "x": .number(safeFrom.x.rounded()), "y": .number(safeFrom.y.rounded())])
+                    if delayMs > 0 {
+                        steps.append(["type": "pause", "duration": .number(delayMs.rounded())])
+                    }
+                    steps.append(["type": "pointerDown", "button": 0])
+                    if holdBeforeMs > 0 {
+                        steps.append(["type": "pause", "duration": .number(holdBeforeMs.rounded())])
+                    }
+                    let mid1X = safeFrom.x + (safeTo.x - safeFrom.x) * 0.35
+                    let mid1Y = safeFrom.y + (safeTo.y - safeFrom.y) * 0.35
+                    let mid2X = safeFrom.x + (safeTo.x - safeFrom.x) * 0.75
+                    let mid2Y = safeFrom.y + (safeTo.y - safeFrom.y) * 0.75
+                    let seg1 = max(8, (moveMs * 0.35).rounded())
+                    let seg2 = max(8, (moveMs * 0.40).rounded())
+                    let seg3 = max(8, moveMs - seg1 - seg2)
+                    steps.append(["type": "pointerMove", "duration": .number(seg1), "x": .number(mid1X.rounded()), "y": .number(mid1Y.rounded())])
+                    steps.append(["type": "pointerMove", "duration": .number(seg2), "x": .number(mid2X.rounded()), "y": .number(mid2Y.rounded())])
+                    steps.append(["type": "pointerMove", "duration": .number(seg3), "x": .number(safeTo.x.rounded()), "y": .number(safeTo.y.rounded())])
+                    if restMs > 0 {
+                        steps.append(["type": "pause", "duration": .number(restMs.rounded())])
+                    }
+                    steps.append(["type": "pointerUp", "button": 0])
+                    let totalSec = (delayMs + holdBeforeMs + moveMs + restMs) / 1000.0
+                    maxDurationSec = max(maxDurationSec, totalSec)
+                    summaries.append("f\(idx + 1):[\(Int(safeFrom.x)),\(Int(safeFrom.y))]->[\(Int(safeTo.x)),\(Int(safeTo.y))] \(Int(moveMs))ms")
+                } else {
+                    let targetSpec = fingerSpec["tap"] ?? fingerSpec
+                    let rawPt = try point(targetSpec, fastVoiceDirect: true)
+                    let safePt = try avoidDynamicIsland(rawPt).point
+                    let pressMs = min(3000, max(16, fingerSpec["ms"]?.double ?? (holdBeforeMs > 0 ? holdBeforeMs : 38)))
+                    steps.append(["type": "pointerMove", "duration": 0, "x": .number(safePt.x.rounded()), "y": .number(safePt.y.rounded())])
+                    if delayMs > 0 {
+                        steps.append(["type": "pause", "duration": .number(delayMs.rounded())])
+                    }
+                    steps.append(["type": "pointerDown", "button": 0])
+                    steps.append(["type": "pause", "duration": .number(pressMs.rounded())])
+                    steps.append(["type": "pointerUp", "button": 0])
+                    let totalSec = (delayMs + pressMs) / 1000.0
+                    maxDurationSec = max(maxDurationSec, totalSec)
+                    summaries.append("f\(idx + 1):[\(Int(safePt.x)),\(Int(safePt.y))] \(Int(pressMs))ms")
+                }
+                pointerSources.append([
+                    "type": "pointer",
+                    "id": .string("f\(idx + 1)"),
+                    "parameters": ["pointerType": "touch"],
+                    "actions": .array(steps)
+                ])
+            }
+            let mtTimeout = max(maxDurationSec + 1.5, min(maxDurationSec + 4.0, until - now() - 0.15))
+            _ = try await runner.input("/actions", ["actions": .array(pointerSources)], timeout: mtTimeout, countsAsMiss: false)
+            swipeUnread = true
+            return ("multi_touch", "multi_touch (\(pointerSources.count) fingers: \(summaries.joined(separator: ", ")))")
+        case .burstTap:
+            let targetSpec = (spec.array != nil || spec.int != nil) ? spec : (spec["target"] ?? spec["point"] ?? spec)
+            let rawPt = try point(targetSpec, fastVoiceDirect: true)
+            let safe = try avoidDynamicIsland(rawPt, within: frame(of: targetSpec))
+            let count = min(12, max(1, spec["count"]?.int ?? action["count"]?.int ?? 4))
+            let holdMs = min(250, max(12, spec["hold_ms"]?.double ?? action["hold_ms"]?.double ?? 18))
+            let intervalMs = min(400, max(18, spec["interval_ms"]?.double ?? action["interval_ms"]?.double ?? 40))
+            for i in 0..<count {
+                if PhoneOperationCancellation.stopped || now() >= until - 0.1 { break }
+                let finger: JSON = [
+                    "type": "pointer",
+                    "id": "b1",
+                    "parameters": ["pointerType": "touch"],
+                    "actions": [
+                        ["type": "pointerMove", "duration": 0, "x": .number(safe.point.x.rounded()), "y": .number(safe.point.y.rounded())],
+                        ["type": "pointerDown", "button": 0],
+                        ["type": "pause", "duration": .number(holdMs.rounded())],
+                        ["type": "pointerUp", "button": 0]
+                    ]
+                ]
+                _ = try await runner.input("/actions", ["actions": [finger]], timeout: 1.8, countsAsMiss: false)
+                if i + 1 < count {
+                    await sleep(seconds: intervalMs / 1000.0)
+                }
+            }
+            return ("burst_tap", "burst_tap \(count)x at [\(Int(safe.point.x.rounded())), \(Int(safe.point.y.rounded()))] (\(Int(intervalMs)) ms cadence)")
         case .tap:
             let rawPoint = try point(spec, fastVoiceDirect: fastVoiceDirect)
             let safe = try avoidDynamicIsland(rawPoint, within: frame(of: spec))

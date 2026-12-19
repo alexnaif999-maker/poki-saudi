@@ -54,7 +54,9 @@ enum AccountDecisions {
             AppLog.shared.add("decisions", "\(provider.name) gave no decision: \(why.replacingOccurrences(of: key, with: "…").prefix(160))")
         }
         do {
-            let reply = try await completeSimple(model: model, context: context, options: options)
+            let reply = (model.api == .googleGenerativeAI || model.api == .googleGeminiCli)
+                ? try await OrbitGeminiTransport.complete(model: model, context: context, options: options)
+                : try await completeSimple(model: model, context: context, options: options)
             guard reply.stopReason != .error, reply.stopReason != .aborted else {
                 failed(reply.errorMessage ?? "")
                 return nil

@@ -79,8 +79,11 @@ struct ChatView: View {
     private var sampleScene: String? { UserDefaults.standard.string(forKey: "pokiChat") }
 
     private var hasVoiceInCurrentChat: Bool {
-        let belongsHere = voice.boundChatSessionID == nil || voice.boundChatSessionID == chat.sessionID
-        return belongsHere && (voice.isOn || !voice.lines.isEmpty)
+        guard let bound = voice.boundChatSessionID, bound == chat.sessionID else { return false }
+        if voice.isDictatingIntoChat {
+            return voice.phase == .hearing && !voice.lines.isEmpty
+        }
+        return voice.isOn || !voice.lines.isEmpty
     }
 
     /// No message of yours yet: the page is the bear and what you could ask, not a transcript.
@@ -210,7 +213,9 @@ struct ChatView: View {
                 ChatTopBar(status: status, home: home, busy: busy, openThreads: openThreads,
                            newConversation: {
                                voice.resetForConversationSwitch()
-                               if home { restarts += 1 } else { chat.newConversation() }
+                               draft.wrappedValue = ""
+                               restarts += 1
+                               if !home { chat.newConversation() }
                            },
                            openDetails: tapPoki, openModel: openModel, openCustomization: nil)
                     .logStartupAppearance(.topBar)
@@ -1914,20 +1919,27 @@ struct ComposerInputView: View {
             )
         }
         .onChange(of: conversationID) {
+            dictation.stop(model)
+            editorBridge.willReplaceTextExternally()
+            input = ""
             sent = nil
             resumeEditing = false
             taskSettings = nil
+            photoAssets = [:]
             withAnimation(.snappy) { attachmentDraft.reset() }
             problem = nil
         }
         .onChange(of: restarts) {
+            let wasDictating = dictation.on
+            dictation.stop(model)
             sent = nil
             resumeEditing = false
             taskSettings = nil
-            let hadDraft = !input.isEmpty || !attachments.isEmpty
+            let hadDraft = !input.isEmpty || !attachments.isEmpty || wasDictating
             withAnimation(.snappy) { attachmentDraft.reset() }
             adding = false
             if hadDraft {
+                editorBridge.willReplaceTextExternally()
                 input = ""
                 withAnimation(.snappy) { attachmentDraft.reset() }
                 photoAssets = [:]
@@ -2454,7 +2466,14 @@ final class FieldDictation {
     func stop(_ model: AppModel) {
         starting = false
         generation = UUID()
-        guard on, let engine else { return }
+        text = ""
+        base = ""
+        problem = nil
+        guard on, let engine else {
+            on = false
+            self.engine = nil
+            return
+        }
         on = false
         self.engine = nil
         engine.cancel()

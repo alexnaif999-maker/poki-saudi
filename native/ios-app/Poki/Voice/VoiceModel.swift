@@ -1374,12 +1374,17 @@ final class VoiceModel {
     /// Immediately stops any active call/dictation/fast-voice/TTS, flushes pending transcript lines into
     /// the conversation being left, and wipes all voice UI bubbles cleanly for the new chat.
     func resetForConversationSwitch() {
+        openingDictation?.cancel()
+        openingDictation = nil
+        waitsForOpeningDictation = false
         if isOn || isConnecting || dictation != nil || fastVoiceSession != nil || liveCloseTimeout != nil {
             stop(immediately: true)
         } else {
             endTranscript()
         }
+        session += 1
         OrbitVoiceSpeaker.shared.stop()
+        dictationDraftLine = false
         lines.removeAll()
         lastLines.removeAll()
         lastEnd = nil
@@ -1391,6 +1396,7 @@ final class VoiceModel {
 
     /// A live Realtime conversation is on (not the hold-to-dictate fallback).
     var isLive: Bool { link != nil }
+    var isDictatingIntoChat: Bool { dictation != nil }
 
     /// How voice runs now, for the settings screen.
     var route: String {
@@ -1812,6 +1818,20 @@ final class VoiceModel {
             }
             guard liveCloseTimeout == nil, let link, isStillActive() else { return nil }
             connectionOpen = true
+            OrbitLiveVisionStream.shared.setVoiceSink { [weak self] jpeg in
+                let dataURL = "data:image/jpeg;base64," + jpeg.base64EncodedString()
+                Task { @MainActor [weak self] in
+                    guard let self, self.connectionOpen, SpeedOptions.liveGameMode, let activeLink = self.link else { return }
+                    let id = "live-\(UUID().uuidString.prefix(8).lowercased())"
+                    let item: [String: Any] = [
+                        "id": id,
+                        "type": "message",
+                        "role": "user",
+                        "content": [["type": "input_image", "image_url": dataURL]]
+                    ]
+                    _ = activeLink.send(["type": "conversation.item.create", "event_id": "add-\(id)", "item": item])
+                }
+            }
             if var timing = openingTiming {
                 timing.connectedMS = max(0, Int(time.now().timeIntervalSince(timing.started) * 1000))
                 openingTiming = timing
@@ -2001,12 +2021,34 @@ final class VoiceModel {
                 log.add("voice", "opening dictation refused spoken confirmation while on-device approval waits")
                 await openingSpeech.announce(notice)
                 if session == number { phase = .off }
+            } else if let text, !text.isEmpty, let chat = AskPoki.chat, !chat.running {
+                recordHeard(at: time.moment(), transcript: text)
+                let before = chat.entries.count
+                chat.send(spoken: text)
+                while chat.running, session == number, !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(180))
+                }
+                guard session == number, !Task.isCancelled else { return }
+                let reply = chat.entries.dropFirst(before).compactMap { entry -> String? in
+                    if case .poki(let t) = entry.kind { return t }
+                    return nil
+                }.last ?? AppLocalization.text(LocalizedStringResource("Done."))
+                recordSpokenAnswer(at: time.moment())
+                if !quietMode && !muted {
+                    phase = .speaking
+                    let speaker = Dictation(notificationCenter: audioNotificationCenter)
+                    await speaker.speakAndWait(reply)
+                }
+                guard session == number, !Task.isCancelled else { return }
+                if !inBackground, VoiceDirect.canDictate(in: storage) {
+                    await startDictation(session: number, canStartBackgroundCapture: nil)
+                } else {
+                    phase = .off
+                }
+            } else if (text == nil || text?.isEmpty == true), !inBackground, VoiceDirect.canDictate(in: storage) {
+                await startDictation(session: number, canStartBackgroundCapture: nil)
             } else if let text, !text.isEmpty, openingSpeech.sendText(text) {
                 recordHeard(at: time.moment(), transcript: text)
-                let notice = plan.hasUncertainEarlierAudio
-                    ? Self.openingUncertainEarlierPart
-                    : AppLocalization.text(LocalizedStringResource("Voice couldn’t connect. I’ll handle this as text.", table: "Entry"))
-                await openingSpeech.announce(notice)
                 if session == number { phase = .off }
             } else {
                 let why = text?.isEmpty == false ? Self.openingAudioUnsent : Self.openingSpeechUnavailable
@@ -2046,6 +2088,7 @@ final class VoiceModel {
         trace("connection closing: \(reason)")
         connectionAttempt = nil
         connectionOpen = false
+        OrbitLiveVisionStream.shared.setVoiceSink(nil)
         self.link = nil
         link.close()
         log.add("voice", "session \(session) connection \(attempt): connection closed")
@@ -2660,7 +2703,7 @@ final class VoiceModel {
             }
             beginTurn(at: saidAt)
             recordHeard(at: time.moment(), transcript: text)
-            if lines.last?.text != text { lines.append(VoiceLine(role: .you, text: text)) }
+            lines.removeAll()
             if hasPendingOnDeviceApproval, VoiceTaskRelationClassifier.isSpokenAffirmation(text) {
                 let notice = AppLocalization.text(LocalizedStringResource("An approval is waiting for you."))
                 lines.append(VoiceLine(role: .note, text: notice))
@@ -2735,7 +2778,7 @@ final class VoiceModel {
             let reply = added.compactMap { entry -> String? in if case .poki(let t) = entry.kind { return t }; return nil }.last
                 ?? AppLocalization.text(LocalizedStringResource("Done."))
             clock.reply = reply
-            lines.append(VoiceLine(role: .poki, text: reply))
+            lines.removeAll()
             if quietMode || muted {
                 phase = .listening
                 if inBackground { stop() }
@@ -6438,6 +6481,13 @@ extension VoiceModel {
                     self.fastVoiceLiveCaption = reason
                     if !self.muted && !self.quietMode {
                         OrbitVoiceSpeaker.shared.speak(reason, keepCurrentSession: true)
+                    }
+                } else if let spokenReply = actions.lastSpokenReply, !spokenReply.isEmpty {
+                    self.fastVoiceLiveCaption = spokenReply
+                    if !self.muted && !self.quietMode {
+                        self.phase = .speaking
+                        let speaker = Dictation(notificationCenter: self.audioNotificationCenter)
+                        await speaker.speakAndWait(spokenReply)
                     }
                 } else {
                     self.fastVoiceLiveCaption = nil

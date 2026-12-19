@@ -304,7 +304,14 @@ final class Computer: @unchecked Sendable {
 
     static let settle: [String: Double] = ["tap": 0.45, "type": 0.25, "key": 0.3, "swipe": 0.6, "drag": 0.35, "adjust": 0.2, "long_press": 0.4, "pinch": 0.6, "button": 0.7, "launch": 0.9, "scroll_to": 0.2, "wait": 0, "wait_until": 0, "run_read": 0]
     static let turboSettle: [String: Double] = ["tap": 0.025, "type": 0.01, "key": 0.02, "swipe": 0.045, "drag": 0.035, "adjust": 0.02, "long_press": 0.05, "pinch": 0.06, "button": 0.08, "launch": 0.12, "scroll_to": 0.02, "wait": 0, "wait_until": 0, "run_read": 0]
+    var isLiveGameActive: Bool {
+        config.liveGameMode() || CoreConfig.isKnownRealtimeGameBundle(lastForeground?.bundleID)
+    }
+
     func settlePause(for kind: String) -> Double {
+        if isLiveGameActive {
+            return kind == "launch" ? 0.08 : 0.008
+        }
         if config.turboMode() {
             return Self.turboSettle[kind] ?? 0.04
         }
@@ -506,7 +513,11 @@ final class Computer: @unchecked Sendable {
                               actionGeneration: actionGeneration, evidenceSourceAt: staleSourceAt,
                               screenshotIsStale: stale != nil, screenEvidence: [], observedApp: reading.foreground?.describe)
         }
-        let treeRead = !reading.elements.isEmpty || reading.notes.isEmpty
+        let liveGameNow = config.liveGameMode() || CoreConfig.isKnownRealtimeGameBundle(reading.foreground?.bundleID ?? lastForeground?.bundleID)
+        if liveGameNow, reading.elements.isEmpty, reading.png != nil {
+            notes.append("live_vision_stream: active (real-time game feed; [x, y] coordinates match frame pixels 1:1; use multi_touch for simultaneous joystick+aim+fire and burst_tap for rapid combos)")
+        }
+        let treeRead = !reading.elements.isEmpty || reading.notes.isEmpty || (liveGameNow && reading.png != nil)
         if !treeRead { currentBackTarget = BackTarget(in: []) }
         let sameApp = reading.foreground?.bundleID == nil || reading.foreground?.bundleID == lastForeground?.bundleID
         lastForeground = reading.foreground ?? lastForeground
@@ -1538,6 +1549,8 @@ final class Computer: @unchecked Sendable {
             return true
         case .button:
             return target?.text?.lowercased() == "home" || !evidence.isEmpty
+        case .multiTouch, .burstTap:
+            return evidence.contains(.screenshot) || !evidence.isEmpty
         case .tap, .longPress, .pinch, .adjust:
             return evidence.contains(sourceForPoint(target))
         case .drag:
@@ -2504,7 +2517,7 @@ final class Computer: @unchecked Sendable {
         // front past the third re-read at 5.8 s (gym finding 39); the action's time bounds them.
         while rereads < 6, until - now() > config.readTimeout + 1 {
             let notYetInFront = launched.map { lastForeground?.bundleID != nil && lastForeground?.bundleID != $0 } ?? false
-            let stalePicture = (pictureOnlyShare ?? 0) >= 0.9
+            let stalePicture = !isLiveGameActive && (pictureOnlyShare ?? 0) >= 0.9
             guard notYetInFront || stalePicture else { break }
             // A system alert over the launched app (a permission prompt): no re-read brings the app
             // in front; the answer says so, so the model answers the alert first.
@@ -4882,6 +4895,12 @@ final class Computer: @unchecked Sendable {
             return e.frame.width * e.frame.height > Self.contentShare * screen.width * screen.height ? nil : e
         }
         switch kind {
+        case .burstTap:
+            let targetSpec = (spec?.array != nil || spec?.int != nil) ? spec : (spec?["target"] ?? spec?["point"] ?? spec)
+            return [at(targetSpec)].compactMap { $0 }
+        case .multiTouch:
+            let list = spec?.array ?? spec?["fingers"]?.array ?? []
+            return list.compactMap { f in at(f["tap"] ?? f["from"] ?? f) }
         case .tap, .longPress, .pinch, .adjust: return [at(spec)].compactMap { $0 }
         // The field is tapped before the text goes.
         case .type: return [at(action["ref"])].compactMap { $0 }

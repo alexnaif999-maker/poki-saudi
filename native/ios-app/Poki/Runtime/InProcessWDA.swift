@@ -322,8 +322,6 @@ final class InProcessWDA: DirectAutomationTransport, @unchecked Sendable {
         // The phone side's own request it gave up on (a pid that has not answered), which testmanagerd
         // still serves: LocalRunner sends nothing that needs testmanagerd until it is through.
         lanes = LocalRunner(serve: { [unowned self] request in
-            self.native.beginStealthBurst()
-            defer { self.native.endStealthBurst() }
             let opening = request.key == "POST /session" ? openingSessions : nil
             opening?.enter()
             defer { opening?.leave() }
@@ -366,7 +364,25 @@ final class InProcessWDA: DirectAutomationTransport, @unchecked Sendable {
     }
 
     func fetchDirectScreenshot(timeout: Double) async throws -> DirectScreenCapture {
-        try await lanes.execute(key: "GET /screenshot", picture: true, timeout: timeout) { [unowned self] whileHeld in
+        if !native.hasSelectedPane, !native.hasDuoCompanion {
+            if SpeedOptions.liveGameMode {
+                OrbitLiveVisionStream.shared.refreshState()
+                if let live = OrbitLiveVisionStream.shared.latestFrame(maxAge: 0.30) {
+                    return DirectScreenCapture(data: live.jpeg)
+                }
+            }
+            let frontBundle = native.frontApp()["bundleId"] as? String
+            if SpeedOptions.liveGameMode || CoreConfig.isKnownRealtimeGameBundle(frontBundle) {
+                OrbitLiveVisionStream.shared.notifyObservedForeground(bundleID: frontBundle)
+                if let live = OrbitLiveVisionStream.shared.latestFrame(maxAge: 0.30) {
+                    return DirectScreenCapture(data: live.jpeg)
+                }
+                if let fast = native.fastLiveJPEGFrame(), fast.count > 256 {
+                    return DirectScreenCapture(data: fast)
+                }
+            }
+        }
+        return try await lanes.execute(key: "GET /screenshot", picture: true, timeout: timeout) { [unowned self] whileHeld in
             var code: NSString?
             var observation: NSDictionary?
             guard let png = self.native.screenshot(&code, refreshViewport: !whileHeld, observation: &observation) else {
@@ -387,7 +403,31 @@ final class InProcessWDA: DirectAutomationTransport, @unchecked Sendable {
     }
 
     func fetchDirectTree(timeout: Double) async throws -> DirectTreeResult {
-        try await lanes.execute(key: "GET /source", picture: false, timeout: timeout) { [unowned self] _ in
+        if !native.hasSelectedPane {
+            let quickInfo = native.frontApp()
+            let quickBundle = (quickInfo["bundleId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            let quickName = (quickInfo["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            OrbitLiveVisionStream.shared.notifyObservedForeground(bundleID: quickBundle, appName: quickName)
+            if (SpeedOptions.liveGameMode || CoreConfig.isKnownRealtimeGameBundle(quickBundle)),
+               !native.isPokiFrontApp() {
+                var directSize: ScreenSize?
+                let geometry = native.readDisplayGeometry()
+                if !geometry.routesDisplay.boolValue || !geometry.bounds.isEmpty {
+                    let viewport = native.viewport
+                    let size = viewport.isNull ? geometry.bounds.size : viewport.size
+                    if size.width > 0, size.height > 0 {
+                        readGeometry.withLock { $0 = (geometry, viewport) }
+                        directSize = ScreenSize(width: size.width, height: size.height)
+                    }
+                }
+                return DirectTreeResult(
+                    elements: [],
+                    foreground: Foreground(bundleID: quickBundle, name: quickName, pokiPane: quickInfo["pokiPane"] as? String),
+                    screenSize: directSize
+                )
+            }
+        }
+        return try await lanes.execute(key: "GET /source", picture: false, timeout: timeout) { [unowned self] _ in
             var frontInfo: NSDictionary?
             var code: NSString?
             guard let nodes = self.native.sourceSnapshot(&frontInfo, focused: nil, maxDepth: self.maxDepth, maxChildren: self.maxChildren, code: &code) else {
