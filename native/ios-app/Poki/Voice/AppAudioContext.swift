@@ -31,7 +31,7 @@ enum AppAudioContext {
     }
 
     @MainActor static func recent() async -> Self? {
-        #if os(iOS) && canImport(ScreenCaptureKit)
+        #if compiler(>=6.4) && os(iOS) && canImport(ScreenCaptureKit)
         guard #available(iOS 27, *), let buffer = AppAudioCapture.shared.buffer else { return nil }
         let locale = Locale(identifier: AppLocalization.language)
         let text = try? await buffer.transcribe { input in try await transcribe(input, locale: locale) }

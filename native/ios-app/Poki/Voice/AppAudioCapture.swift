@@ -1,4 +1,4 @@
-#if os(iOS) && canImport(ScreenCaptureKit)
+#if compiler(>=6.4) && os(iOS) && canImport(ScreenCaptureKit)
 import AVFoundation
 import Observation
 import ScreenCaptureKit

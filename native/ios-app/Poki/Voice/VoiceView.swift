@@ -159,7 +159,7 @@ struct VoiceView: View {
             Toggle(isOn: $voice.muted) { SettingsLabel("Mute Voice Replies", systemImage: "speaker.slash.fill") }
                 .padding(.horizontal, 16).padding(.vertical, 10)
                 .accessibilityIdentifier("voice.mute")
-            #if canImport(ScreenCaptureKit)
+            #if compiler(>=6.4) && canImport(ScreenCaptureKit)
             if #available(iOS 27, *) {
                 VoiceRowDivider()
                 AppAudioSettings(talkIsOn: voice.isOn)
@@ -269,7 +269,7 @@ private struct VoiceModelChoices: View {
     }
 }
 
-#if canImport(ScreenCaptureKit)
+#if compiler(>=6.4) && canImport(ScreenCaptureKit)
 @available(iOS 27, *)
 private struct AppAudioSettings: View {
     private let capture = AppAudioCapture.shared
