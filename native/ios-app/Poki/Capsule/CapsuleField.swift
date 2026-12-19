@@ -354,12 +354,16 @@ final class CapsuleTextView: UITextView {
         needsFontRefresh = false
         let selection = plainSelection
         font = next
+        typingAttributes = baseAttributes
         redraw(selection: selection)
         invalidateIntrinsicContentSize()
     }
 
     override init(frame: CGRect, textContainer: NSTextContainer?) {
         super.init(frame: frame, textContainer: textContainer)
+        semanticContentAttribute = .forceRightToLeft
+        textAlignment = .right
+        typingAttributes = baseAttributes
         // The pills are pictures drawn for one appearance and one text size: draw them again.
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) { (view: CapsuleTextView, _: UITraitCollection) in
             view.needsFontRefresh = true

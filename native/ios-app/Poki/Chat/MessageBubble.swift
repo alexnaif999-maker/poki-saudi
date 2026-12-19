@@ -29,6 +29,7 @@ struct MessageBubble: View {
             if direction == .incoming {
                 answer
                     .font(.allo(.body))
+                    .multilineTextAlignment(.leading)
                     .tint(Tint.blueText)
                     .foregroundStyle(Color(.label))
                     .fixedSize(horizontal: false, vertical: true)
@@ -43,6 +44,7 @@ struct MessageBubble: View {
             } else {
                 (direction == .outgoing ? withCapsules : Text(rendered))
                     .font(.allo(.body))
+                    .multilineTextAlignment(.leading)
                     .accessibilityLabel(Text(verbatim: text))
                     .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(direction == .guest ? Tint.onSolid : Color.white)

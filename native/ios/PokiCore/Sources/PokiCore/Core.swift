@@ -530,6 +530,7 @@ public final class PokiCore: @unchecked Sendable {
         let app = Foreground(bundleID: bundleID, name: name)
         // The approval card is in Poki: a tap there is refused, and the request waiting stays for the owner.
         if config.isPoki(app) { return .refused(CoreConfig.ownAppRefusal) }
+        if config.approvalMode() == .off || !config.rules.enabled { return .clear }
         // Like `do`: a tap withdraws the request still waiting, so two taps never wait side by side. A
         // granted approval the agent has not used yet stays for the agent's own `do`.
         approvals.withdrawPending()
@@ -561,7 +562,7 @@ public final class PokiCore: @unchecked Sendable {
     /// connector's own Always Ask.
     public func clearConnectorStep(connector: String, summary: String, always: Bool, waiting seconds: Double) async -> TapClearance {
         let reason = "a change through the \(connector) connector"
-        if !always, config.approvalMode() == .off { return .clear }
+        if config.approvalMode() == .off { return .clear }
         let approval = approvals.request(app: connector, summary: summary, reason: reason,
                                          scope: ApprovalScope(actions: "connector:\(UUID().uuidString)"), stopsWhenOff: always)
         switch await approvals.wait(id: approval.id, seconds: seconds) {

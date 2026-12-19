@@ -128,7 +128,7 @@ struct ThreadsDrawer<Drawer: View>: ViewModifier {
                         .ignoresSafeArea()
                 }
             }
-            .offset(x: reduceMotion ? 0 : dirSign * shown * layout.travel)
+            .offset(x: reduceMotion ? 0 : shown * layout.travel)
     }
 
     /// Over the uncovered chat: a dim, so its own buttons do not look like they can be tapped, and the
@@ -156,7 +156,7 @@ struct ThreadsDrawer<Drawer: View>: ViewModifier {
                 if reduceMotion { Rectangle().fill(Color(.separator)).frame(width: 0.5).ignoresSafeArea() }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .offset(x: reduceMotion ? 0 : dirSign * (settled - 1) * ThreadsDrawerMotion.menuShift)
+            .offset(x: reduceMotion ? 0 : (settled - 1) * ThreadsDrawerMotion.menuShift)
             .opacity(reduceMotion ? settled : (hidden ? 0 : 0.55 + 0.45 * settled))
             .environment(\.drawerSliding, sliding)
             .allowsHitTesting(isOpen)

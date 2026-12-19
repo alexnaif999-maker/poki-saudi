@@ -112,6 +112,7 @@ enum ModelAccounts {
         switch provider {
         case .custom: !CustomProviders.all(in: storage).isEmpty
         case .chatgpt: ChatGPTAccount.isSignedIn(storage: storage)
+        case .copilot: CopilotAccount.isSignedIn(storage: storage) || ModelKeys.hasKey(.copilot, storage: storage)
         case .gemini: GeminiAccount.isSignedIn(storage: storage) || ModelKeys.hasKey(.gemini, storage: storage)
         case .anthropic: ClaudeAccount.isSignedIn(storage: storage) || ModelKeys.hasKey(.anthropic, storage: storage)
         default: ModelKeys.hasKey(provider, storage: storage)
@@ -155,6 +156,10 @@ enum ModelAccounts {
         switch provider {
         case .chatgpt:
             return AppLocalization.text(LocalizedStringResource("Sign in with ChatGPT"))
+        case .copilot:
+            return CopilotAccount.signedIn && !ModelKeys.hasKey(.copilot)
+                ? "حساب GitHub Copilot مرتبط (بدون API)"
+                : AppLocalization.text(LocalizedStringResource("API key"))
         case .gemini:
             return GeminiAccount.signedIn && !ModelKeys.hasKey(.gemini)
                 ? AppLocalization.text(LocalizedStringResource("Linked Google Account (No API)"))
@@ -231,7 +236,7 @@ struct ProviderUseRows: View {
 /// One hosted provider: its type and connection, what it is used for (the tick lists), and Delete.
 private struct AccountDetail: View {
     private enum ActiveSheet: String, Identifiable {
-        case key, chatgpt, gemini, claude, openrouter
+        case key, chatgpt, copilot, gemini, claude, openrouter
         var id: String { rawValue }
     }
 
@@ -245,6 +250,7 @@ private struct AccountDetail: View {
     private func openSignInForProvider() {
         switch provider {
         case .gemini: activeSheet = .gemini
+        case .copilot: activeSheet = .copilot
         case .anthropic: activeSheet = .claude
         case .openrouter: activeSheet = .openrouter
         default: activeSheet = .chatgpt
@@ -313,6 +319,8 @@ private struct AccountDetail: View {
                             }
                         }
                         return
+                    } else if provider == .copilot && CopilotAccount.signedIn && !ModelKeys.hasKey(.copilot) {
+                        try? CopilotAccount.signOut()
                     } else if provider == .gemini && GeminiAccount.signedIn && !ModelKeys.hasKey(.gemini) {
                         try? GeminiAccount.signOut()
                     } else if provider == .anthropic && ClaudeAccount.signedIn && !ModelKeys.hasKey(.anthropic) {
@@ -338,6 +346,7 @@ private struct AccountDetail: View {
             switch route {
             case .key: KeyEntry(provider: provider).outsideStartFlow()
             case .chatgpt: ChatGPTSignIn().outsideStartFlow()
+            case .copilot: CopilotSignInView().outsideStartFlow()
             case .gemini: GeminiSignInView().outsideStartFlow()
             case .claude: ClaudeSignInView().outsideStartFlow()
             case .openrouter: OpenRouterSignInView().outsideStartFlow()
@@ -457,6 +466,7 @@ struct AddAccount: View {
     private enum AddSheet: Identifiable {
         case key(ModelProvider)
         case chatgpt
+        case copilot
         case gemini
         case claude
         case openrouter
@@ -466,6 +476,7 @@ struct AddAccount: View {
             switch self {
             case .key(let p): "key.\(p.rawValue)"
             case .chatgpt: "chatgpt"
+            case .copilot: "copilot"
             case .gemini: "gemini"
             case .claude: "claude"
             case .openrouter: "openrouter"
@@ -488,6 +499,7 @@ struct AddAccount: View {
                         Button {
                             switch provider {
                             case .chatgpt: activeSheet = .chatgpt
+                            case .copilot: activeSheet = .copilot
                             case .gemini: activeSheet = .gemini
                             case .anthropic: activeSheet = .claude
                             case .openrouter: activeSheet = .openrouter
@@ -519,13 +531,14 @@ struct AddAccount: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .sheet(item: $activeSheet, onDismiss: {
-                if addedCustom || ChatGPTAccount.signedIn || GeminiAccount.signedIn || ClaudeAccount.signedIn {
+                if addedCustom || ChatGPTAccount.signedIn || CopilotAccount.signedIn || GeminiAccount.signedIn || ClaudeAccount.signedIn {
                     dismiss()
                 }
             }) { sheet in
                 switch sheet {
                 case .key(let provider): KeyEntry(provider: provider).outsideStartFlow()
                 case .chatgpt: ChatGPTSignIn().outsideStartFlow()
+                case .copilot: CopilotSignInView().outsideStartFlow()
                 case .gemini: GeminiSignInView().outsideStartFlow()
                 case .claude: ClaudeSignInView().outsideStartFlow()
                 case .openrouter: OpenRouterSignInView().outsideStartFlow()

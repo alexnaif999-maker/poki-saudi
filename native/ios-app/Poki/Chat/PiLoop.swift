@@ -44,15 +44,23 @@ final class PiLoop {
 
         static let standard = RequestOptions(usesModelDefaultThinking: true)
         static let turbo = RequestOptions(
-            thinkingLevel: .minimal,
-            maxToolResultImages: 2,
-            googleMediaResolution: .medium,
+            thinkingLevel: .off,
+            maxToolResultImages: 1,
+            googleMediaResolution: .low,
             includeThoughts: false,
             usesModelDefaultThinking: false
         )
 
         nonisolated func resolvedThinkingLevel(for model: Model) -> PiSwiftAgent.ThinkingLevel {
             if !model.reasoning || PiLoop.isFastNoThinkingOpenAIModel(model.id) {
+                return .off
+            }
+            let lower = model.id.lowercased()
+            // Models that strictly require thinking tokens (e.g. *-thinking or Gemini Pro) use .minimal when .off is requested
+            if !usesModelDefaultThinking, thinkingLevel == .off {
+                if lower.contains("thinking") || lower.contains("-pro") {
+                    return .minimal
+                }
                 return .off
             }
             return usesModelDefaultThinking ? PiLoop.defaultThinkingLevel(for: model) : thinkingLevel
@@ -90,7 +98,7 @@ final class PiLoop {
             true
         case .custom:
             URL(string: model.baseUrl)?.host?.lowercased() == "api.openai.com"
-        case .anthropic, .deepseek, .gemini, .openrouter:
+        case .anthropic, .copilot, .deepseek, .gemini, .openrouter:
             false
         }
         guard eligibleProvider else { return original }
@@ -849,39 +857,90 @@ final class PiLoop {
         return AgentToolResult(content: content, isError: answer.isError)
     }
 
-    /// The provider's message for the owner. ChatGPT errors can contain the upstream response body.
+    private static func sanitizeErrorDetail(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        // Extract inner "message" from JSON error bodies instead of dumping raw braces / user IDs.
+        if let start = trimmed.firstIndex(of: "{"),
+           let end = trimmed.lastIndex(of: "}"),
+           start < end,
+           let data = String(trimmed[start...end]).data(using: .utf8),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let err = json["error"] as? [String: Any], let msg = err["message"] as? String, !msg.isEmpty {
+                return cleanHumanSentence(msg)
+            }
+            if let msg = json["message"] as? String, !msg.isEmpty {
+                return cleanHumanSentence(msg)
+            }
+        }
+        return cleanHumanSentence(trimmed)
+    }
+
+    private static func cleanHumanSentence(_ text: String) -> String {
+        var out = text
+        // Strip leaked JSON fragments or internal user tokens
+        if let brace = out.range(of: #"\{\s*"[^"]+"#, options: .regularExpression) {
+            out = String(out[..<brace.lowerBound])
+        }
+        out = out.replacingOccurrences(of: #"user_[A-Za-z0-9_]+"#, with: "", options: .regularExpression)
+        out = out.replacingOccurrences(of: "\n", with: " ")
+        out = out.trimmingCharacters(in: .whitespacesAndNewlines)
+        if out.count > 180 {
+            out = String(out.prefix(180)).trimmingCharacters(in: .whitespacesAndNewlines) + "…"
+        }
+        return out
+    }
+
+    /// The provider's message for the owner — clean, actionable Arabic without raw JSON dumps.
     private static func words(_ message: String, provider: ModelProvider) -> String {
+        let lower = message.lowercased()
+        let status = ConnectionCheck.statusIn(message)
         if provider.signsIn {
             let reauthPrompt: String = switch provider {
             case .gemini: GeminiAccount.signInAgain
+            case .copilot: CopilotAccount.signInAgain
             case .anthropic: ClaudeAccount.signInAgain
             default: ChatGPTAccount.signInAgain
             }
-            if ConnectionCheck.statusIn(message) == 401 || message.contains(reauthPrompt) {
+            if status == 401 || message.contains(reauthPrompt) || lower.contains("invalid_grant") || lower.contains("unauthenticated") {
                 return reauthPrompt
             }
-            if let status = ConnectionCheck.statusIn(message) {
+            if status == 429 || lower.contains("quota") || lower.contains("rate limit") || lower.contains("resource_exhausted") || lower.contains("exhausted") {
+                return "\(provider.name): انتهت حصة هذا النموذج مؤقتاً في اشتراكك — اختر نموذجاً آخر من قائمة النماذج بالأعلى."
+            }
+            if status == 404 || lower.contains("not found") || lower.contains("not supported") {
+                Task { @MainActor in _ = try? await ModelCatalog.refresh(provider) }
+                return "\(provider.name): النموذج المحدد غير متاح حالياً في اشتراكك — تم تحديث قائمة نماذجك، اختر نموذجاً آخر وجرّب مجدداً."
+            }
+            let detail = sanitizeErrorDetail(message)
+            if !detail.isEmpty {
+                return "\(provider.name): \(detail)"
+            }
+            if let status {
                 let summary = ChatGPTAccount.HTTPFailure(statusCode: status).localizedDescription
-                return AppLocalization.text(LocalizedStringResource("\(provider.name), \(summary)"))
+                return "\(provider.name): \(summary)"
             }
             if let match = message.firstMatch(of: #/\(URLError (-\d+)\)/#), let code = Int(match.1) {
                 let summary = ChatGPTAccount.NetworkFailure(code: code).localizedDescription
-                return AppLocalization.text(LocalizedStringResource("\(provider.name), \(summary)"))
+                return "\(provider.name): \(summary)"
             }
             return AppLocalization.text(LocalizedStringResource("\(provider.name), \(AppLocalization.text("the request failed."))"))
         }
         if message.contains("No API key") || message.contains("missingApiKey") || message.isEmpty && !ModelKeys.hasKey(provider) {
             return AppLocalization.text(LocalizedStringResource("Add your \(provider.name) key. Open Settings, then Models."))
         }
-        // The provider's stream ended on an error event with nothing in it (the library prints the
-        // missing fields as "undefined"): said plainly, with what is left of it when there is any.
-        if message.contains("Error Code undefined") || message.hasSuffix(": undefined") {
-            let rest = message.replacingOccurrences(of: "Error Code undefined:", with: "").replacingOccurrences(of: "undefined", with: "")
-                .trimmingCharacters(in: CharacterSet(charactersIn: " :"))
-            let said = AppLocalization.text(LocalizedStringResource("\(provider.name) ended the answer with an error and gave no reason. This is usually brief on their side. Tap Try Again."))
-            return rest.isEmpty ? said : said + " (" + rest + ")"
+        if status == 402 || lower.contains("insufficient credits") || lower.contains("upgrade to a paid") || lower.contains("free-models-per-day") {
+            return "\(provider.name): انتهى رصيد أو حد الحساب المجاني لهذا المزوّد — اربط اشتراكك الشخصي (Antigravity أو Copilot أو ChatGPT) من الإعدادات › النماذج."
         }
-        return AppLocalization.text(LocalizedStringResource("\(provider.name), \(message.isEmpty ? AppLocalization.text("the request failed.") : message)"))
+        if status == 429 || lower.contains("rate limit") || lower.contains("quota") {
+            return "\(provider.name): تم تجاوز حد الطلبات المؤقت — انتظر لحظة أو اختر نموذجاً آخر."
+        }
+        if message.contains("Error Code undefined") || message.hasSuffix(": undefined") {
+            let said = AppLocalization.text(LocalizedStringResource("\(provider.name) ended the answer with an error and gave no reason. This is usually brief on their side. Tap Try Again."))
+            return said
+        }
+        let clean = sanitizeErrorDetail(message)
+        return AppLocalization.text(LocalizedStringResource("\(provider.name), \(clean.isEmpty ? AppLocalization.text("the request failed.") : clean)"))
     }
 }
 

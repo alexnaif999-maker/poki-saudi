@@ -1207,6 +1207,10 @@ static NSInteger PKWorkspaceAppearanceOrder(NSArray<NSData *> *current, NSArray<
     /// The generation that has answered with an element tree, and the one being checked now.
     uint64_t _readableGeneration, _provingGeneration;
     NSLock *_proofLock;
+    NSLock *_stealthLock;
+    NSInteger _stealthBurstDepth;
+    uint64_t _stealthBurstEpoch;
+    dispatch_queue_t _stealthQueue;
 }
 
 + (BOOL)canUseDuoSplitView { return PKIsDuo(); }
@@ -1219,8 +1223,57 @@ static NSInteger PKWorkspaceAppearanceOrder(NSArray<NSData *> *current, NSArray<
 }
 
 - (instancetype)init {
-    if ((self = [super init])) { _sessions = [SRNativeSession new]; _viewport = CGRectNull; _proofLock = [NSLock new]; }
+    if ((self = [super init])) {
+        _sessions = [SRNativeSession new];
+        _viewport = CGRectNull;
+        _proofLock = [NSLock new];
+        _stealthLock = [NSLock new];
+        _stealthQueue = dispatch_queue_create("poki.inprocess.stealth", DISPATCH_QUEUE_SERIAL);
+    }
     return self;
+}
+
+static BOOL PKStealthScreenEnabled(void) {
+    id val = [NSUserDefaults.standardUserDefaults objectForKey:@"speed.stealthScreen"];
+    return val == nil ? YES : [val boolValue];
+}
+
+- (void)beginStealthBurst {
+    [_stealthLock lock];
+    _stealthBurstDepth++;
+    _stealthBurstEpoch++;
+    [_stealthLock unlock];
+}
+
+- (void)endStealthBurst {
+    uint64_t epoch = 0;
+    BOOL shouldSchedule = NO;
+    [_stealthLock lock];
+    if (_stealthBurstDepth > 0) _stealthBurstDepth--;
+    if (_stealthBurstDepth == 0) {
+        epoch = ++_stealthBurstEpoch;
+        shouldSchedule = YES;
+    }
+    [_stealthLock unlock];
+    if (!shouldSchedule || !PKStealthScreenEnabled()) return;
+    if (self.hasSelectedPane || self.hasDuoCompanionTask) return;
+
+    __weak PKInProcess *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 18 * NSEC_PER_MSEC), _stealthQueue, ^{
+        PKInProcess *strong = weakSelf;
+        if (!strong || !PKStealthScreenEnabled()) return;
+        if (strong.hasSelectedPane || strong.hasDuoCompanionTask) return;
+        BOOL (^isIdle)(void) = ^BOOL {
+            [strong->_stealthLock lock];
+            BOOL idle = (strong->_stealthBurstDepth == 0 && strong->_stealthBurstEpoch == epoch);
+            [strong->_stealthLock unlock];
+            return idle;
+        };
+        if (!isIdle()) return;
+        // Pulse Automation Mode OFF immediately after the native burst so SpringBoard's
+        // dimming curtain & "Automation Running" text never stay on screen while thinking!
+        [strong->_sessions pulsePauseAutomationIfIdle:isIdle];
+    });
 }
 
 - (void)trackDuoOrientation {
@@ -1988,11 +2041,11 @@ static BOOL PKSameWorkspace(PKWorkspace *a, PKWorkspace *b) {
     dispatch_semaphore_t got = dispatch_semaphore_create(0);
     __block NSData *data;
     @try {
-        [proxy _XCT_requestScreenshotOfScreenWithID:display withRect:CGRectNull uti:@"public.jpeg" compressionQuality:0.5 withReply:^(NSData *value, NSError *error) {
+        [proxy _XCT_requestScreenshotOfScreenWithID:display withRect:CGRectNull uti:@"public.jpeg" compressionQuality:0.38 withReply:^(NSData *value, NSError *error) {
             data = value; dispatch_semaphore_signal(got);
         }];
     } @catch (__unused NSException *e) { return nil; }
-    if (dispatch_semaphore_wait(got, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)))) return nil;
+    if (dispatch_semaphore_wait(got, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.85 * NSEC_PER_SEC)))) return nil;
     return data.length ? data : nil;
 }
 
@@ -3530,11 +3583,11 @@ static NSString *PKDaemonReply(NSTimeInterval seconds, void (^send)(void (^)(NSE
         }
         BOOL (^inFront)(NSTimeInterval) = ^BOOL(NSTimeInterval seconds) {
             NSDate *by = [NSDate dateWithTimeIntervalSinceNow:seconds];
-            NSTimeInterval pollWait = 0.05;
+            NSTimeInterval pollWait = 0.015;
             do {
                 if ([[self frontBundleID] isEqualToString:bundle]) return YES;
                 [NSThread sleepForTimeInterval:pollWait];
-                pollWait = MIN(0.25, pollWait * 1.6);
+                pollWait = MIN(0.08, pollWait * 1.35);
             } while ([by timeIntervalSinceNow] > 0);
             return NO;
         };
@@ -3542,12 +3595,12 @@ static NSString *PKDaemonReply(NSTimeInterval seconds, void (^send)(void (^)(NSE
         if (sent) {
             // A launch sent while the old process is still exiting is answered but starts nothing.
             NSDate *by = [NSDate dateWithTimeIntervalSinceNow:5];
-            NSTimeInterval exitPoll = 0.05;
+            NSTimeInterval exitPoll = 0.015;
             while ([by timeIntervalSinceNow] > 0 && [[self frontBundleID] isEqualToString:bundle]) {
                 [NSThread sleepForTimeInterval:exitPoll];
-                exitPoll = MIN(0.25, exitPoll * 1.6);
+                exitPoll = MIN(0.08, exitPoll * 1.35);
             }
-            [NSThread sleepForTimeInterval:0.2];
+            [NSThread sleepForTimeInterval:0.05];
         }
         for (int attempt = 0; attempt < 2; attempt++) {
             NSString *code = PKDaemonReply(30, ^(void (^reply)(NSError *)) {

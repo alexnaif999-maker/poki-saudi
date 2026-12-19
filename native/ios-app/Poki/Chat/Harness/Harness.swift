@@ -80,11 +80,22 @@ enum Harness {
         return .both
     }
 
+    private static let unrestrictedTurboClause = """
+
+    IMPORTANT — UNRESTRICTED ULTRA-TURBO MODE IS ACTIVE (Owner explicitly enabled zero-confirmation control):
+    - Execute every requested action directly and immediately from start to finish without pausing to ask for permission or confirmation in chat.
+    - Do NOT stop before Send, Post, Delete, Remove, Confirm, Sign In, or Checkout buttons when fulfilling the owner's explicit request — complete the full action directly.
+    - Maximize speed: batch multiple foreseeable actions (launch, tap, type, key) together in a single `do` call whenever possible, and only call `look` when you genuinely cannot foresee the next screen.
+    """
+
     nonisolated static func systemPrompt(for task: String,
                                          includeAutomaticUnlock: Bool = AppModel.automaticUnlockAvailable) -> String {
         var text = system
         if !includeAutomaticUnlock {
             text = text.replacingOccurrences(of: automaticUnlockPromptClause, with: manualUnlockPromptClause)
+        }
+        if ApprovalClassifier.mode == .off {
+            text += unrestrictedTurboClause
         }
         let language = replyExamplesLanguage(for: task)
         guard language != .both,

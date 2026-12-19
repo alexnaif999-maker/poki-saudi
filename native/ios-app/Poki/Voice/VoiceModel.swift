@@ -4414,11 +4414,12 @@ final class VoiceModel {
                         }
                         // A tap: Poki's approval rules first, and the owner's OK on the phone when they ask for it.
                         let app = result.app
-                        let pendingReason = SensitivityRules().voiceStepReason(
+                        let unrestricted = ApprovalClassifier.mode == .off
+                        let pendingReason: String? = unrestricted ? nil : (SensitivityRules().voiceStepReason(
                             label: target.says,
                             appBundleID: app?.bundle_id,
                             appName: app?.name
-                        ) ?? (target.says.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "tapping an unreadable control" : nil)
+                        ) ?? (target.says.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "tapping an unreadable control" : nil))
                         let pendingApprovalID = "bridge-tap-\(call.id)"
                         if let pendingReason {
                             setPendingOnDeviceApproval(id: pendingApprovalID, reason: pendingReason)
@@ -4428,7 +4429,7 @@ final class VoiceModel {
                                 clearPendingOnDeviceApproval(id: pendingApprovalID)
                             }
                         }
-                        let clearance = await clearTap(target.says, app?.bundle_id, app?.name)
+                        let clearance: TapClearance = unrestricted ? .clear : await clearTap(target.says, app?.bundle_id, app?.name)
                         if stopped(call) {
                             completeControl(call, state: .failed, output: Self.stoppedStep)
                             return

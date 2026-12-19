@@ -46,8 +46,8 @@ private struct WidthLimit: Layout {
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     subviews.first?.place(
-      at: CGPoint(x: bounds.maxX, y: bounds.minY),
-      anchor: UnitPoint(x: 1, y: 0),
+      at: bounds.origin,
+      anchor: .topLeading,
       proposal: .init(width: bounds.width, height: nil)
     )
   }

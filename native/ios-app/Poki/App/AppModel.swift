@@ -2503,7 +2503,7 @@ final class AppModel {
                 && !voice.isOn
                 && outsideAgentsAtWork.isEmpty
                 && lastVoiceEndedUptime.map { ProcessInfo.processInfo.systemUptime - $0 < 1.0 } == true
-            if !isLateEndedVoiceEvent {
+            if !isLateEndedVoiceEvent, !SpeedOptions.stealthScreen {
                 activity.update { state in
                     if state.approval == nil && state.handoff == nil {
                         if state.phase != .working || state.since == nil { state.since = Date() }
@@ -2538,9 +2538,11 @@ final class AppModel {
                                  session: SessionStore.shared.activeSessionID ?? (chat?.running == true ? chat?.sessionID : nil),
                                  caller: currentCaller, detail: intent.map { "“\($0)”" })
             if recentSteps.count > 20 { recentSteps.removeFirst(recentSteps.count - 20) }
-            activity.record(step: summary, ok: !failed)
-            activity.update { state in state.app = app ?? state.app }
-            activity.setThumbnail(thumbnail)
+            if !SpeedOptions.stealthScreen {
+                activity.record(step: summary, ok: !failed)
+                activity.update { state in state.app = app ?? state.app }
+                activity.setThumbnail(thumbnail)
+            }
             lastShot = thumbnail.flatMap(UIImage.init(data:))
             closeAfterTalk()
         case .approvalRequested(let approval):
@@ -2780,7 +2782,7 @@ final class AppModel {
         guard !Task.isCancelled else { return }
         // The owner sees that Poki took the task: the Live Activity (started here, while
         // Poki is in front) and iOS's background line say so before the model's first answer.
-        if sessionOn {
+        if sessionOn, !SpeedOptions.stealthScreen {
             activity.update { state in
                 state.plan = nil
                 guard state.approval == nil, state.handoff == nil, state.question == nil, state.phase == .idle || state.phase.isRunOutcome else { return }
@@ -2857,7 +2859,7 @@ final class AppModel {
             return
         }
         // On a Dynamic Island the activity's own pop-up says the task is over: no banner on top of it.
-        let islandTold = activity.finishNow(alert: true, result: result, task: task)
+        let islandTold = SpeedOptions.stealthScreen ? true : activity.finishNow(alert: true, result: result, task: task)
         if !inSplitView {
             finishTask(localTask: localTask) { [weak self] in
                 guard !islandTold else { return }

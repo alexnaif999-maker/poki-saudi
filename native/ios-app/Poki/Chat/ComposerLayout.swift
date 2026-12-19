@@ -21,35 +21,17 @@ struct ComposerLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let sizes = measure(width: bounds.width, subviews: subviews)
         let bottom = bounds.maxY
-        let bottomLeft = UnitPoint(x: 0, y: 1)
-        let bottomRight = UnitPoint(x: 1, y: 1)
-
-        if isRTL {
-            subviews[0].place(at: CGPoint(x: bounds.maxX, y: bottom), anchor: bottomRight,
-                              proposal: ProposedViewSize(sizes.leading))
-            subviews[1].place(at: CGPoint(x: bounds.maxX - sizes.fieldInset, y: bottom - sizes.fieldRise),
-                              anchor: bottomRight, proposal: ProposedViewSize(sizes.field))
-            subviews[2].place(at: CGPoint(x: bounds.minX, y: bottom), anchor: bottomLeft,
-                              proposal: ProposedViewSize(sizes.trailing))
-            if subviews.count > 3 {
-                let room = max(0, bounds.width - sizes.leading.width - sizes.trailing.width - 2 * spacing)
-                subviews[3].place(at: CGPoint(x: bounds.maxX - sizes.leading.width - spacing, y: bottom),
-                                  anchor: bottomRight,
-                                  proposal: ProposedViewSize(width: room, height: nil))
-            }
-        } else {
-            subviews[0].place(at: CGPoint(x: bounds.minX, y: bottom), anchor: bottomLeft,
-                              proposal: ProposedViewSize(sizes.leading))
-            subviews[1].place(at: CGPoint(x: bounds.minX + sizes.fieldInset, y: bottom - sizes.fieldRise),
-                              anchor: bottomLeft, proposal: ProposedViewSize(sizes.field))
-            subviews[2].place(at: CGPoint(x: bounds.maxX, y: bottom), anchor: bottomRight,
-                              proposal: ProposedViewSize(sizes.trailing))
-            if subviews.count > 3 {
-                let room = max(0, bounds.width - sizes.leading.width - sizes.trailing.width - 2 * spacing)
-                subviews[3].place(at: CGPoint(x: bounds.minX + sizes.leading.width + spacing, y: bottom),
-                                  anchor: bottomLeft,
-                                  proposal: ProposedViewSize(width: room, height: nil))
-            }
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bottom), anchor: .bottomLeading,
+                          proposal: ProposedViewSize(sizes.leading))
+        subviews[1].place(at: CGPoint(x: bounds.minX + sizes.fieldInset, y: bottom - sizes.fieldRise),
+                          anchor: .bottomLeading, proposal: ProposedViewSize(sizes.field))
+        subviews[2].place(at: CGPoint(x: bounds.maxX, y: bottom), anchor: .bottomTrailing,
+                          proposal: ProposedViewSize(sizes.trailing))
+        if subviews.count > 3 {
+            let room = max(0, bounds.width - sizes.leading.width - sizes.trailing.width - 2 * spacing)
+            subviews[3].place(at: CGPoint(x: bounds.minX + sizes.leading.width + spacing, y: bottom),
+                              anchor: .bottomLeading,
+                              proposal: ProposedViewSize(width: room, height: nil))
         }
     }
 

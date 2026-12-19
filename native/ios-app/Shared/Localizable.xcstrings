@@ -71979,6 +71979,56 @@
           }
         }
       }
+    },
+    "Link Gemini & Claude via Antigravity": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ربط اشتراك Antigravity (Gemini + Claude)"
+          }
+        }
+      }
+    },
+    "Sign in directly with your Google Antigravity subscription to unlock Gemini 3 Flash, Claude Sonnet 4.6, Claude Opus 4.6, and Gemini 2.5 Pro without an API key.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سجّل دخولك مباشرة باشتراك Antigravity لاستخدام نماذج اشتراكك الحقيقية (Gemini 3 Flash و Claude Sonnet 4.6 و Claude Opus 4.6 و Gemini 2.5 Pro) بدون مفتاح API."
+          }
+        }
+      }
+    },
+    "Antigravity links your Google subscription automatically, closes the browser as soon as you approve, and loads your real subscription models.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يربط Antigravity اشتراكك تلقائياً ويُغلق صفحة المتصفح فوراً بعد الموافقة ويجلب جميع نماذج اشتراكك الحقيقية."
+          }
+        }
+      }
+    },
+    "Sign in directly with your Antigravity, GitHub Copilot, ChatGPT, Claude, or OpenRouter subscription. Credentials stay encrypted on this iPhone and refresh automatically.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سجّل دخولك مباشرة باشتراك Antigravity أو GitHub Copilot أو ChatGPT أو Claude أو OpenRouter. تُحفظ جلستك مشفرة على الآيفون وتتجدد تلقائياً."
+          }
+        }
+      }
+    },
+    "Sign in to your GitHub Copilot account again. Open Settings, then Models.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أعد تسجيل الدخول إلى حساب GitHub Copilot من الإعدادات ثم النماذج."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -2,9 +2,14 @@ import SwiftUI
 
 enum SpeedOptions {
     static let turboKey = "speed.turbo"
+    static let stealthScreenKey = "speed.stealthScreen"
     static let appNamesKey = "testing.appNames"
     static let quickReadKey = "testing.quickRead"
     static let instantKey = "testing.instant"
+
+    static var stealthScreen: Bool {
+        UserDefaults.standard.object(forKey: stealthScreenKey) as? Bool ?? true
+    }
 
     static var turbo: Bool {
         UserDefaults.standard.object(forKey: turboKey) as? Bool
@@ -26,6 +31,7 @@ enum SpeedOptions {
 
 struct SpeedTestingSection: View {
     @AppStorage(SpeedOptions.turboKey) private var turbo = true
+    @AppStorage(SpeedOptions.stealthScreenKey) private var stealthScreen = true
     @AppStorage(SpeedOptions.appNamesKey) private var appNames = true
     @AppStorage(SpeedOptions.quickReadKey) private var quickRead = true
     @AppStorage(SpeedOptions.instantKey) private var instant = true
@@ -33,6 +39,7 @@ struct SpeedTestingSection: View {
     var body: some View {
         Section {
             Toggle("Turbo Vision & Typing", isOn: $turbo)
+            Toggle("تحكم خفي بدون تعتيم أو نصوص على الشاشة", isOn: $stealthScreen)
             Toggle("Apps by Name", isOn: $appNames)
             Toggle("Read When the Screen Settles", isOn: $quickRead)
         } header: {

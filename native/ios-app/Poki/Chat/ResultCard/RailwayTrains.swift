@@ -284,8 +284,8 @@ struct TrainRowLayout: Layout {
         let layout = compute(width: bounds.width, subviews: subviews)
         for subview in subviews {
             guard let slot = subview[TrainSlotKey.self], let frame = layout.frames[slot] else { continue }
-            let point = CGPoint(x: bounds.maxX - frame.origin.x, y: bounds.minY + frame.origin.y)
-            subview.place(at: point, anchor: UnitPoint(x: 1, y: 0), proposal: frame.proposal)
+            let point = CGPoint(x: bounds.minX + frame.origin.x, y: bounds.minY + frame.origin.y)
+            subview.place(at: point, anchor: .topLeading, proposal: frame.proposal)
         }
     }
 
@@ -472,8 +472,8 @@ private struct SeatWrapLayout: Layout {
         let positions = arrange(maxWidth: bounds.width, subviews: subviews)
         for (subview, origin) in zip(subviews, positions.origins) {
             subview.place(
-                at: CGPoint(x: bounds.maxX - origin.x, y: bounds.minY + origin.y),
-                anchor: UnitPoint(x: 1, y: 0),
+                at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y),
+                anchor: .topLeading,
                 proposal: .unspecified
             )
         }

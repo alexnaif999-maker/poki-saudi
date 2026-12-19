@@ -418,20 +418,18 @@ struct TitleValueLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let p = plan(bounds.width, subviews)
-        subviews[2].place(at: bounds.origin, anchor: UnitPoint(x: 0, y: 0), proposal: .zero)
+        subviews[2].place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
         if p.inline {
-            // Physical RTL placement: words (title + icon) anchored to physical right (bounds.maxX),
-            // value anchored to physical left (bounds.minX).
-            subviews[0].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: UnitPoint(x: 1, y: 0.5),
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
                               proposal: ProposedViewSize(width: p.words.width, height: nil))
             let valueProposal = p.valueProposalWidth.map { ProposedViewSize(width: $0, height: nil) } ?? .unspecified
-            subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: UnitPoint(x: 0, y: 0.5),
+            subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing,
                               proposal: valueProposal)
         } else {
-            subviews[0].place(at: CGPoint(x: bounds.maxX, y: bounds.minY), anchor: UnitPoint(x: 1, y: 0),
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY), anchor: .topLeading,
                               proposal: ProposedViewSize(width: bounds.width, height: nil))
-            subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.minY + p.words.height + 2),
-                              anchor: UnitPoint(x: 1, y: 0),
+            subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + p.words.height + 2),
+                              anchor: .topLeading,
                               proposal: ProposedViewSize(width: bounds.width, height: nil))
         }
     }

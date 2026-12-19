@@ -659,14 +659,14 @@ private struct AnswerRow: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.maxX
+        var x = bounds.minX
         for (subview, width) in zip(subviews, widths(bounds.width)) {
             subview.place(
                 at: CGPoint(x: x, y: bounds.minY),
-                anchor: UnitPoint(x: 1, y: 0),
+                anchor: .topLeading,
                 proposal: ProposedViewSize(width: width, height: bounds.height)
             )
-            x -= width + spacing
+            x += width + spacing
         }
     }
 

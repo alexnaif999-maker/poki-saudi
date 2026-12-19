@@ -303,14 +303,14 @@ final class Computer: @unchecked Sendable {
     }
 
     static let settle: [String: Double] = ["tap": 0.45, "type": 0.25, "key": 0.3, "swipe": 0.6, "drag": 0.35, "adjust": 0.2, "long_press": 0.4, "pinch": 0.6, "button": 0.7, "launch": 0.9, "scroll_to": 0.2, "wait": 0, "wait_until": 0, "run_read": 0]
-    static let turboSettle: [String: Double] = ["tap": 0.15, "type": 0.05, "key": 0.10, "swipe": 0.22, "drag": 0.15, "adjust": 0.08, "long_press": 0.18, "pinch": 0.24, "button": 0.30, "launch": 0.40, "scroll_to": 0.08, "wait": 0, "wait_until": 0, "run_read": 0]
+    static let turboSettle: [String: Double] = ["tap": 0.04, "type": 0.01, "key": 0.025, "swipe": 0.08, "drag": 0.05, "adjust": 0.03, "long_press": 0.08, "pinch": 0.10, "button": 0.10, "launch": 0.16, "scroll_to": 0.03, "wait": 0, "wait_until": 0, "run_read": 0]
     func settlePause(for kind: String) -> Double {
         if config.turboMode() {
-            return Self.turboSettle[kind] ?? 0.15
+            return Self.turboSettle[kind] ?? 0.04
         }
         return Self.settle[kind] ?? 0.4
     }
-    var activeJPEGQuality: Double { config.turboMode() ? 0.48 : 0.6 }
+    var activeJPEGQuality: Double { config.turboMode() ? 0.36 : 0.6 }
     static let lineLimit = 120
     static let textLimit = 160
 
@@ -319,7 +319,7 @@ final class Computer: @unchecked Sendable {
         self.runner = runner
         runner.turboMode = config.turboMode
         if config.turboMode() {
-            runner.fullTreeTimeout = 1.2
+            runner.fullTreeTimeout = 0.75
         }
         self.host = host
         self.config = config
@@ -3505,7 +3505,7 @@ final class Computer: @unchecked Sendable {
     /// tap that brought up its alert did nothing). Waits for the picture to hold still, at most until
     /// `stillWindow` after that input. Nothing to wait for when the screen was seen at rest since.
     func holdUntilStill() async {
-        let window = config.turboMode() ? 0.28 : Self.stillWindow
+        let window = config.turboMode() ? 0.06 : Self.stillWindow
         guard selectedPane == nil, let sent = runner.lastInputAt.value, now() - sent < window,
               (stillAt ?? -.infinity) < sent else { return }
         _ = await pictureHeldStill(notBefore: sent, deadline: sent + window)
@@ -4620,10 +4620,13 @@ final class Computer: @unchecked Sendable {
     /// The screen once two reads in a row agree, or the latest read when `until` comes first; nil when
     /// nothing could be read.
     func settledRead(until: Double, initial: (all: [Element], foreground: Foreground)? = nil) async -> (all: [Element], foreground: Foreground)? {
+        if config.turboMode(), let initial, !initial.all.isEmpty {
+            return initial
+        }
         func signature(_ elements: [Element]) -> String { elements.map { "\($0.key)\($0.stateMark)@\($0.frame.described)" }.joined(separator: ";") }
         var latest: (all: [Element], foreground: Foreground)? = initial
         var last: String? = initial.map { signature($0.all) }
-        var pollWait = config.quickRead() ? 0.04 : 0.15
+        var pollWait = config.turboMode() ? 0.012 : (config.quickRead() ? 0.04 : 0.15)
         while until - now() > 0.3 {
             guard let tree = try? await runner.tree(timeout: min(config.readTimeout, until - now()), format: config.treeFormat) else { break }
             let sig = signature(tree.elements)
@@ -4815,7 +4818,8 @@ final class Computer: @unchecked Sendable {
     /// Each action of a batch that needs the owner's approval, and why, judged on the latest read.
     /// `rules`: judged by these instead of the ones the way of asking leaves (`stopsWhenOff`).
     func sensitiveSteps(_ actions: [JSON], under rules: SensitivityRules? = nil) -> [(at: Int, reason: String)] {
-        guard config.sensitive.enabled else { return [] }
+        let activeRules = rules ?? config.rules
+        guard activeRules.enabled else { return [] }
         var scan = SensitiveScan(front: lastForeground, secureOnScreen: lastElements.contains(where: \.isSecure))
         var matches: [(at: Int, reason: String)] = []
         for (at, action) in actions.enumerated() {

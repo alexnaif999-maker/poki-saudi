@@ -256,7 +256,7 @@ final class InProcessWDA: DirectAutomationTransport, @unchecked Sendable {
             },
             "POST /wda/tap": { [unowned self] body, _ in
                 let p = try Self.point(body, "x", "y")
-                let hold = SpeedOptions.turbo ? 0.032 : 0.05
+                let hold = SpeedOptions.turbo ? 0.016 : 0.05
                 return try self.touch([[(p, 0), (p, hold)]])
             },
             "POST /wda/touchAndHold": { [unowned self] body, _ in
@@ -288,8 +288,8 @@ final class InProcessWDA: DirectAutomationTransport, @unchecked Sendable {
                 try self.refuseInPoki()
                 // `frequency`: characters a second for this burst (PokiCore's Humanize types a word at
                 // a time at an uneven pace); without one, the fixed 120 of before.
-                let defaultSpeed = SpeedOptions.turbo ? 240 : 120
-                let speed = UInt(max(1, min(360, body?["frequency"]?.int ?? defaultSpeed)))
+                let defaultSpeed = SpeedOptions.turbo ? 600 : 180
+                let speed = UInt(max(1, min(600, body?["frequency"]?.int ?? defaultSpeed)))
                 return try self.answer(self.native.type(text, typingSpeed: speed, timeout: 3 + Double(text.count) / Double(speed) + 0.015 * Double(text.count)))
             },
             "POST /wda/homescreen": { [unowned self] _, _ in try self.done(self.native.press("home")) },
@@ -322,6 +322,8 @@ final class InProcessWDA: DirectAutomationTransport, @unchecked Sendable {
         // The phone side's own request it gave up on (a pid that has not answered), which testmanagerd
         // still serves: LocalRunner sends nothing that needs testmanagerd until it is through.
         lanes = LocalRunner(serve: { [unowned self] request in
+            self.native.beginStealthBurst()
+            defer { self.native.endStealthBurst() }
             let opening = request.key == "POST /session" ? openingSessions : nil
             opening?.enter()
             defer { opening?.leave() }
@@ -350,6 +352,8 @@ final class InProcessWDA: DirectAutomationTransport, @unchecked Sendable {
 
     func fetchDirectScreenSize(timeout: Double) async throws -> ScreenSize {
         try await lanes.execute(key: "GET /wda/screen", picture: false, timeout: timeout) { [unowned self] _ in
+            self.native.beginStealthBurst()
+            defer { self.native.endStealthBurst() }
             let geometry = self.native.readDisplayGeometry()
             guard !geometry.routesDisplay.boolValue || !geometry.bounds.isEmpty else {
                 throw RunnerError(message: "the runner refused GET /wda/screen: target_display_unavailable: read the active screen again", delivery: .notSent, status: 500, code: "unknown error")
@@ -365,6 +369,8 @@ final class InProcessWDA: DirectAutomationTransport, @unchecked Sendable {
 
     func fetchDirectScreenshot(timeout: Double) async throws -> DirectScreenCapture {
         try await lanes.execute(key: "GET /screenshot", picture: true, timeout: timeout) { [unowned self] whileHeld in
+            self.native.beginStealthBurst()
+            defer { self.native.endStealthBurst() }
             var code: NSString?
             var observation: NSDictionary?
             guard let png = self.native.screenshot(&code, refreshViewport: !whileHeld, observation: &observation) else {
@@ -386,6 +392,8 @@ final class InProcessWDA: DirectAutomationTransport, @unchecked Sendable {
 
     func fetchDirectTree(timeout: Double) async throws -> DirectTreeResult {
         try await lanes.execute(key: "GET /source", picture: false, timeout: timeout) { [unowned self] _ in
+            self.native.beginStealthBurst()
+            defer { self.native.endStealthBurst() }
             var frontInfo: NSDictionary?
             var code: NSString?
             guard let nodes = self.native.sourceSnapshot(&frontInfo, focused: nil, maxDepth: self.maxDepth, maxChildren: self.maxChildren, code: &code) else {
@@ -440,6 +448,8 @@ final class InProcessWDA: DirectAutomationTransport, @unchecked Sendable {
 
     func fetchDirectHitCheck(at point: (x: Double, y: Double), timeout: Double) async throws -> DirectHitCheckResult? {
         try await lanes.execute(key: "POST /poki/hit-check", picture: false, timeout: timeout) { [unowned self] _ in
+            self.native.beginStealthBurst()
+            defer { self.native.endStealthBurst() }
             guard let raw = self.native.hitCheck(at: CGPoint(x: point.x, y: point.y), timeout: timeout),
                   let bundleID = raw["bundleId"] as? String, !bundleID.isEmpty,
                   let type = raw["type"] as? String, !type.isEmpty else {

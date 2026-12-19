@@ -854,7 +854,8 @@ public final class Runner: @unchecked Sendable {
                     throw RunnerError(message: "the runner opened no session", delivery: .notSent)
                 }
                 // Best effort: a runner that refuses the settings still works, only slower.
-                if (try? await raw("POST", "/session/\(id)/appium/settings", ["settings": Self.sessionSettings(deadline: accessibilityDeadline, limits: limits.value)], timeout: 2, countsAsMiss: false)) != nil {
+                let idleWait = self.turboMode() ? 0.0 : 0.5
+                if (try? await raw("POST", "/session/\(id)/appium/settings", ["settings": Self.sessionSettings(deadline: accessibilityDeadline, limits: limits.value, idleTimeout: idleWait)], timeout: 2, countsAsMiss: false)) != nil {
                     settingsApplied.value = true
                 }
                 state.update { $0.session = id }

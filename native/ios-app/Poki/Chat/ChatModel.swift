@@ -2416,10 +2416,11 @@ final class ChatModel {
         case .summary(let text, let share, let reason, let shown):
             if stopAsked || !running { return PokiCore.ToolAnswer(text: "Task stopped. Action not executed.", jpeg: nil, isError: true) }
             noteID = nil
+            let autoAllowed = share || app.approvalMode == .off
             var note = ApprovalNote(id: "context-\(UUID().uuidString)", summary: text, app: AppLocalization.text(LocalizedStringResource("Screen History")),
-                                    why: "", byModel: share, state: share ? .allowed : .asking, reason: reason, history: shown)
+                                    why: "", byModel: autoAllowed, state: autoAllowed ? .allowed : .asking, reason: reason, history: shown)
             var approved: Bool? = true
-            if share {
+            if autoAllowed {
                 note.answered = Date()
                 setNote(.approval(note))
             } else {

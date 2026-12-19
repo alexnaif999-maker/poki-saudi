@@ -37,6 +37,9 @@ final class LiveCore: CoreSession {
         config.appNames = { SpeedOptions.appNames }
         config.quickRead = { SpeedOptions.quickRead }
         config.turboMode = { SpeedOptions.turbo }
+        config.humanize = false
+        config.accessibilityDeadline = 0.85
+        config.readTimeout = 2.0
         config.topSafeArea = { ActivityController.currentTopSafeAreaGeometry() }
         config.screenHistory = HistoryStore.agentSource
         core = PokiCore(config: config, host: host, transport: transport)

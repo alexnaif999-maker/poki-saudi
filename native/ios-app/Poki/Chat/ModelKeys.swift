@@ -4,7 +4,7 @@ import PiSwiftAI
 /// The model providers the chat can use with the owner's own key or account (ESP-171 board "M Model").
 /// The wired ones run through pi (PiLoop); the others store their key and address for a later step.
 enum ModelProvider: String, CaseIterable, Identifiable, Sendable {
-    case anthropic, openai, chatgpt, deepseek, gemini, openrouter, custom
+    case anthropic, openai, chatgpt, copilot, deepseek, gemini, openrouter, custom
     var id: String { rawValue }
 
     var name: String {
@@ -12,8 +12,9 @@ enum ModelProvider: String, CaseIterable, Identifiable, Sendable {
         case .anthropic: "Claude"
         case .openai: "OpenAI"
         case .chatgpt: "ChatGPT"
+        case .copilot: "GitHub Copilot"
         case .deepseek: "DeepSeek"
-        case .gemini: "Gemini"
+        case .gemini: GeminiAccount.signedIn && !ModelKeys.hasKey(.gemini) ? "Antigravity" : "Gemini"
         case .openrouter: "OpenRouter"
         case .custom: AppLocalization.text(LocalizedStringResource("Custom Endpoint"))
         }
@@ -25,6 +26,7 @@ enum ModelProvider: String, CaseIterable, Identifiable, Sendable {
         case .anthropic: "A"
         case .openai: "O"
         case .chatgpt: "C"
+        case .copilot: "GH"
         case .deepseek: "D"
         case .gemini: "G"
         case .openrouter: "R"
@@ -37,6 +39,7 @@ enum ModelProvider: String, CaseIterable, Identifiable, Sendable {
         case .anthropic: 0xD97757
         case .openai: 0x111111
         case .chatgpt: 0x10A37F
+        case .copilot: 0x24292F
         case .deepseek: 0x4D6BFE
         case .gemini: 0x4285F4
         case .openrouter: 0x6566F1
@@ -51,6 +54,7 @@ enum ModelProvider: String, CaseIterable, Identifiable, Sendable {
         case .openai: "openai"
         // Sign in with ChatGPT (OpenAI's open-source flow) runs on the OpenAI API with the plan's token.
         case .chatgpt: "openai"
+        case .copilot: "github-copilot"
         case .deepseek: "deepseek"
         case .gemini: "google"
         case .openrouter: "openrouter"
@@ -61,9 +65,9 @@ enum ModelProvider: String, CaseIterable, Identifiable, Sendable {
     /// The chat runs on this provider today (all of them, through pi).
     var wired: Bool { piProvider != nil }
 
-    /// True when this provider supports direct personal account sign-in (Gemini, ChatGPT, Claude).
+    /// True when this provider supports direct personal account sign-in (Gemini/Antigravity, Copilot, ChatGPT, Claude).
     var prefersAccountSignIn: Bool {
-        self == .chatgpt || self == .gemini || self == .anthropic
+        self == .chatgpt || self == .gemini || self == .anthropic || self == .copilot
     }
 
     /// True when this provider is currently operating via an authenticated personal account session (OAuth).
@@ -73,6 +77,8 @@ enum ModelProvider: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .chatgpt:
             return true
+        case .copilot:
+            return CopilotAccount.isSignedIn(storage: storage) && !ModelKeys.hasKey(.copilot, storage: storage)
         case .gemini:
             return GeminiAccount.isSignedIn(storage: storage) && !ModelKeys.hasKey(.gemini, storage: storage)
         case .anthropic:
@@ -87,7 +93,7 @@ enum ModelProvider: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .anthropic: "sk-ant-…"
         case .openai, .deepseek: "sk-…"
-        case .chatgpt: ""
+        case .chatgpt, .copilot: ""
         case .gemini: "AIza…"
         case .openrouter: "sk-or-…"
         case .custom: AppLocalization.text(LocalizedStringResource("API key, if it needs one"))
@@ -112,6 +118,9 @@ enum ModelProvider: String, CaseIterable, Identifiable, Sendable {
     private func builtInModels(in storage: PokiStorage = .live) -> [ChatModelChoice] {
         switch self {
         case .anthropic: [
+            ChatModelChoice(id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6"),
+            ChatModelChoice(id: "claude-opus-4-6", name: "Claude Opus 4.6"),
+            ChatModelChoice(id: "claude-haiku-4-5", name: "Claude Haiku 4.5"),
             ChatModelChoice(id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5"),
             ChatModelChoice(id: "claude-opus-5-5", name: "Claude Opus 5.5"),
             ChatModelChoice(id: "claude-haiku-5-5", name: "Claude Haiku 5.5"),
@@ -128,26 +137,48 @@ enum ModelProvider: String, CaseIterable, Identifiable, Sendable {
             ChatModelChoice(id: "gpt-6.2-astra", name: "ChatGPT GPT-6.2 Astra"),
             ChatModelChoice(id: "gpt-6.1-sol", name: "ChatGPT GPT-6.1 Sol"),
         ]
+        case .copilot: {
+            let discovered = CopilotAccount.discoveredModels(storage: storage)
+            if !discovered.isEmpty { return discovered }
+            return [
+                ChatModelChoice(id: "claude-sonnet-4.6", name: "Claude Sonnet 4.6"),
+                ChatModelChoice(id: "gemini-3.8-flash", name: "Gemini 3.8 Flash"),
+                ChatModelChoice(id: "gpt-5.3-codex", name: "GPT-5.3 Codex"),
+                ChatModelChoice(id: "claude-haiku-4.5", name: "Claude Haiku 4.5"),
+                ChatModelChoice(id: "claude-opus-4.8", name: "Claude Opus 4.8"),
+            ]
+        }()
         case .deepseek: [
             ChatModelChoice(id: "deepseek-flash", name: "DeepSeek V4.1 Flash"),
             ChatModelChoice(id: "deepseek-v4-pro", name: AppLocalization.text(LocalizedStringResource("DeepSeek V4 Pro (no screenshots)"))),
         ]
-        case .gemini: [
-            ChatModelChoice(id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen"),
-            ChatModelChoice(id: "gemini-4-carbon", name: "Gemini 4 Carbon"),
-            ChatModelChoice(id: "gemini-3.8-flash", name: "Gemini 3.8 Flash"),
-            ChatModelChoice(id: "gemini-4-argon", name: "Gemini 4 Argon"),
-            ChatModelChoice(id: "gemini-3.1-pro-preview", name: "Gemini 3.1 Pro (Antigravity)"),
-            ChatModelChoice(id: "gemini-3-flash-preview", name: "Gemini 3 Flash (Antigravity)"),
-            ChatModelChoice(id: "gemini-2.5-pro", name: "Gemini 2.5 Pro (Antigravity)"),
-            ChatModelChoice(id: "gemini-2.5-flash", name: "Gemini 2.5 Flash (Antigravity)"),
-        ]
+        case .gemini: {
+            if usesAccountSignIn(in: storage) {
+                let discovered = GeminiAccount.discoveredModels(storage: storage)
+                if !discovered.isEmpty { return discovered }
+                return [
+                    ChatModelChoice(id: "gemini-3-flash", name: "Gemini 3 Flash"),
+                    ChatModelChoice(id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6"),
+                    ChatModelChoice(id: "gemini-2.5-flash", name: "Gemini 2.5 Flash"),
+                    ChatModelChoice(id: "gemini-2.5-pro", name: "Gemini 2.5 Pro"),
+                    ChatModelChoice(id: "claude-opus-4-6-thinking", name: "Claude Opus 4.6 Thinking"),
+                    ChatModelChoice(id: "gpt-oss-120b-medium", name: "GPT-OSS 120B"),
+                ]
+            }
+            return [
+                ChatModelChoice(id: "gemini-2.5-flash", name: "Gemini 2.5 Flash"),
+                ChatModelChoice(id: "gemini-2.5-pro", name: "Gemini 2.5 Pro"),
+                ChatModelChoice(id: "gemini-3-flash-preview", name: "Gemini 3 Flash"),
+                ChatModelChoice(id: "gemini-3.1-pro-preview", name: "Gemini 3.1 Pro"),
+                ChatModelChoice(id: "gemini-3.8-flash", name: "Gemini 3.8 Flash"),
+            ]
+        }()
         case .openrouter: [
+            ChatModelChoice(id: "google/gemini-2.5-flash", name: "Gemini 2.5 Flash (OpenRouter)"),
+            ChatModelChoice(id: "anthropic/claude-sonnet-4.6", name: "Claude Sonnet 4.6 (OpenRouter)"),
+            ChatModelChoice(id: "openai/gpt-4.1-mini", name: "GPT-4.1 Mini (OpenRouter)"),
+            ChatModelChoice(id: "deepseek/deepseek-chat-v3-0324", name: "DeepSeek V3 (OpenRouter)"),
             ChatModelChoice(id: "anthropic/claude-sonnet-5.5", name: "Claude Sonnet 5.5 (OpenRouter)"),
-            ChatModelChoice(id: "anthropic/claude-opus-5.5", name: "Claude Opus 5.5 (OpenRouter)"),
-            ChatModelChoice(id: "openai/gpt-6.2-sol", name: "GPT-6.2 Sol (OpenRouter)"),
-            ChatModelChoice(id: "openai/gpt-6.2-astra", name: "GPT-6.2 Astra (OpenRouter)"),
-            ChatModelChoice(id: "openai/gpt-6.1-sol", name: "GPT-6.1 Sol (OpenRouter)"),
             ChatModelChoice(id: "google/gemini-3.8-flash", name: "Gemini 3.8 Flash (OpenRouter)"),
         ]
         case .custom:
@@ -261,21 +292,44 @@ enum ModelProvider: String, CaseIterable, Identifiable, Sendable {
             let oauthProvider = GeminiAccount.oauthProviderID(storage: resolvedStorage)
             let isAntigravity = oauthProvider == "google-antigravity"
             let base = Self.knownModel(provider: "google", id: id)
-                ?? models(in: resolvedStorage).lazy.compactMap({ getModel(provider: "google", modelId: $0.id) }).first
+            let endpoint = isAntigravity ? GeminiAccount.resolvedBaseURL(storage: resolvedStorage) : GeminiAccount.fallbackAntigravityEndpoint
+            let supportsThinking = GeminiAccount.modelSupportsThinking(id)
             return Model(
                 id: id,
                 name: base?.name ?? id,
                 api: .googleGeminiCli,
                 provider: oauthProvider,
-                baseUrl: isAntigravity ? "" : "https://cloudcode-pa.googleapis.com",
-                reasoning: base?.reasoning ?? true,
-                input: base?.input ?? [.text, .image],
+                baseUrl: endpoint,
+                reasoning: supportsThinking,
+                input: [.text, .image],
                 cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
-                contextWindow: base?.contextWindow ?? 1_048_576,
-                maxTokens: base?.maxTokens ?? 65_536,
-                thinkingLevelMap: base?.thinkingLevelMap,
+                contextWindow: base?.contextWindow ?? (id.lowercased().contains("claude") ? 200_000 : 1_048_576),
+                maxTokens: GeminiAccount.modelMaxTokens(id),
+                thinkingLevelMap: supportsThinking ? base?.thinkingLevelMap : nil,
                 inputLimits: base?.inputLimits
             )
+        }
+        if self == .copilot && CopilotAccount.isSignedIn(storage: resolvedStorage) && !ModelKeys.hasKey(.copilot, storage: resolvedStorage) {
+            let endpoint = CopilotAccount.baseURL(storage: resolvedStorage)
+            if let known = Self.knownModel(provider: "github-copilot", id: id) {
+                return Model(
+                    id: known.id,
+                    name: known.name,
+                    api: known.api,
+                    provider: "github-copilot",
+                    baseUrl: endpoint,
+                    reasoning: known.reasoning,
+                    input: known.input,
+                    cost: known.cost,
+                    contextWindow: known.contextWindow,
+                    maxTokens: known.maxTokens,
+                    headers: known.headers,
+                    compat: known.compat,
+                    thinkingLevelMap: known.thinkingLevelMap,
+                    inputLimits: known.inputLimits
+                )
+            }
+            return unlistedModel(id, provider: "github-copilot", baseUrl: endpoint, reasoning: false)
         }
         let provider = self == .chatgpt && CodexAccount.readAccessToken(service: resolvedCodexService, home: resolvedCodexHome) != nil ? "openai-codex" : piProvider
         guard let piProvider = provider else { return nil }
@@ -528,6 +582,8 @@ enum ModelKeys {
             }
         } else if provider == .chatgpt {
             result = ChatGPTAccount.isSignedIn(storage: storage)
+        } else if provider == .copilot {
+            result = CopilotAccount.isSignedIn(storage: storage) || hasKey(.copilot, storage: storage)
         } else if provider == .gemini {
             result = GeminiAccount.isSignedIn(storage: storage) || hasKey(.gemini, storage: storage)
         } else if provider == .anthropic {
@@ -768,6 +824,12 @@ enum ModelCredential {
         if provider == .chatgpt {
             if piProvider == "openai-codex" { return await ChatGPTAccount.codexAccessToken(service: codexService, home: codexHome) }
             return await ChatGPTAccount.accessToken(service: modelKeysService)
+        }
+        if provider == .copilot {
+            if CopilotAccount.isSignedIn(service: modelKeysService) && !ModelKeys.hasKey(.copilot, service: modelKeysService) {
+                return await CopilotAccount.accessToken(service: modelKeysService)
+            }
+            return ModelKeys.key(.copilot, service: modelKeysService)
         }
         if provider == .gemini {
             if piProvider == "google-antigravity" || piProvider == "google-gemini-cli" || (GeminiAccount.isSignedIn(service: modelKeysService) && !ModelKeys.hasKey(.gemini, service: modelKeysService)) {

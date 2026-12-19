@@ -372,9 +372,10 @@ final class ActivityController {
         let alert = transition(from: old)
         if state.phase == .working, let app = state.app { keepIcon(app) }
         // No idle activity where iOS's background task stands in: it comes with the work and goes with it.
-        if activity == nil, let wanted, !state.isQuiet, canStart() {
+        let needsOwnerOverlay = state.approval != nil || state.handoff != nil || state.pin != nil
+        if activity == nil, let wanted, !state.isQuiet, canStart(), (!SpeedOptions.stealthScreen || needsOwnerOverlay) {
             start(deviceName: wanted)
-        } else if hidesNow {
+        } else if hidesNow || (SpeedOptions.stealthScreen && !needsOwnerOverlay && activity != nil) {
             hide()
         }
         // Something needs the person and there is no Live Activity to pop up: a banner instead (an

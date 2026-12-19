@@ -1427,7 +1427,11 @@ struct GroupedSection<Content: View>: View {
 }
 
 struct Chevron: View {
-    var body: some View { Text(verbatim: "›").font(.allo(.body, .semibold)).foregroundStyle(Color(.tertiaryLabel)) }
+    var body: some View {
+        Image(systemName: "chevron.forward")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Color(.tertiaryLabel))
+    }
 }
 
 private struct DetailsIssueRow: View {
@@ -1500,6 +1504,7 @@ extension ModelProvider {
         switch self {
         case .anthropic: "Provider-claude"
         case .openai, .chatgpt: "Provider-openai"
+        case .copilot: "Provider-githubcopilot"
         case .gemini: "Provider-googlegemini"
         case .deepseek: "Provider-deepseek"
         case .openrouter: "Provider-openrouter"

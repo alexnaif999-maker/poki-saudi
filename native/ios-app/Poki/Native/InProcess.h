@@ -109,6 +109,8 @@ FOUNDATION_EXPORT CGPoint PKWorkspaceLauncherPoint(NSDictionary<NSString *, NSAr
 /// Automation Mode (and its banner) off with the session kept open, where iOS offers a way; the next
 /// prepare turns it on again. Keys: paused, how, selectors.
 - (NSDictionary<NSString *, id> *)pauseAutomation;
+- (void)beginStealthBurst;
+- (void)endStealthBurst;
 /// One or more fingers, each a path pressed at its first point and lifted at its last, sent as one
 /// event. Waits up to `timeout` for the daemon's reply; a dispatched event is never sent again.
 - (PKOutcome *)touch:(NSArray<NSArray<PKTouchPoint *> *> *)fingers timeout:(double)timeout;

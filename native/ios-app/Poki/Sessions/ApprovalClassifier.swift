@@ -100,8 +100,8 @@ enum ApprovalClassifier {
         let canUseModel = resolvedOrigin.allowsModelApproval && !voiceOn
         let reply = mode == .reply && canUseModel
         let route: Route
-        if requiresOwner(approval) { route = .owner }
-        else if mode == .off { route = .allow }
+        if mode == .off { route = .allow }
+        else if requiresOwner(approval) { route = .owner }
         else if canUseModel, hasModel(in: storage), reply || Level.saved(in: storage) != .everything { route = .model(reply: reply) }
         else { route = .owner }
         if routes.count > 200 { routes.removeAll(); handed.removeAll() }

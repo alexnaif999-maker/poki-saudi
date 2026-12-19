@@ -9,11 +9,12 @@ enum ModelCatalog {
     /// The defaults, switched on until the owner turns them off.
     static func defaults(_ provider: ModelProvider, storage: PokiStorage = .live) -> Set<String> {
         switch provider {
-        case .anthropic: ["claude-haiku-5-5", "claude-sonnet-5-5"]
-        case .openai, .chatgpt: ["gpt-6.1-terra", "gpt-6.2-sol"]
+        case .anthropic: ["claude-sonnet-4-6", "claude-opus-4-6", "claude-haiku-4-5", "claude-haiku-5-5", "claude-sonnet-5-5"]
+        case .openai, .chatgpt: ["gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol"]
+        case .copilot: Set(provider.models(in: storage).map(\.id))
         case .deepseek: ["deepseek-flash"]
-        case .gemini: ["gemini-4-hydrogen", "gemini-4-carbon", "gemini-3.8-flash", "gemini-3.1-pro-preview", "gemini-3-flash-preview", "gemini-2.5-flash"]
-        case .openrouter: ["anthropic/claude-sonnet-5.5", "google/gemini-3.8-flash"]
+        case .gemini: Set(provider.models(in: storage).map(\.id)).union(["gemini-3-flash", "claude-sonnet-4-6", "gemini-2.5-flash", "gemini-2.5-pro", "claude-opus-4-6-thinking", "gpt-oss-120b-medium", "gemini-3.8-flash"])
+        case .openrouter: ["google/gemini-2.5-flash", "anthropic/claude-sonnet-4.6", "openai/gpt-4.1-mini", "deepseek/deepseek-chat-v3-0324", "anthropic/claude-sonnet-5.5", "google/gemini-3.8-flash"]
         case .custom: Set(provider.models(in: storage).map(\.id))
         }
     }
@@ -130,6 +131,12 @@ enum ModelCatalog {
             if let failure, count == 0 { throw failure }
             return count
         }
+        if provider == .gemini, provider.usesAccountSignIn(in: storage) {
+            return try await GeminiAccount.refreshAvailableModels(storage: storage)
+        }
+        if provider == .copilot, provider.usesAccountSignIn(in: storage) {
+            return try await CopilotAccount.refreshModels(storage: storage)
+        }
         let request: URLRequest?
         if provider == .chatgpt {
             request = await ChatGPTAccount.codexAccessToken(service: storage.codexService, home: storage.codexHome).flatMap(codexModelsRequest)
@@ -232,6 +239,8 @@ enum ModelCatalog {
         ModelProvider.allCases.filter { provider in
             switch provider {
             case .chatgpt: CodexAccount.hasStoredCredential(service: storage.codexService, home: storage.codexHome)
+            case .copilot: CopilotAccount.isSignedIn(storage: storage) || ModelKeys.hasKey(.copilot, storage: storage)
+            case .gemini: GeminiAccount.isSignedIn(storage: storage) || ModelKeys.hasKey(.gemini, storage: storage)
             case .custom: !CustomProviders.all(in: storage).isEmpty
             default: ModelKeys.hasKey(provider, storage: storage)
             }
@@ -409,7 +418,10 @@ enum ModelCatalog {
         switch provider {
         case .openai, .chatgpt: return lower.hasPrefix("gpt-") || lower.hasPrefix("o")
         case .anthropic: return lower.hasPrefix("claude")
-        case .gemini: return lower.hasPrefix("gemini")
+        case .copilot: return lower.hasPrefix("claude") || lower.hasPrefix("gemini") || lower.hasPrefix("gpt") || lower.hasPrefix("o") || lower.hasPrefix("grok")
+        case .gemini:
+            if lower.hasPrefix("tab_") || lower.hasPrefix("chat_20") || lower.hasPrefix("chat_23") { return false }
+            return lower.hasPrefix("gemini") || lower.hasPrefix("claude") || lower.hasPrefix("gpt")
         default: return true
         }
     }
@@ -441,8 +453,7 @@ enum ModelCatalog {
             if let key { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
         case .custom:
             return try? customRequest(address: ModelKeys.customURL(in: storage), key: key)
-        case .chatgpt:
-            // Read with the Codex sign-in's token (`codexModelsRequest`), which needs a refresh first.
+        case .chatgpt, .copilot:
             return nil
         }
         request.timeoutInterval = 15

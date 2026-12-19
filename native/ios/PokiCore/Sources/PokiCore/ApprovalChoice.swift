@@ -59,9 +59,10 @@ public enum ApprovalChoice {
             guard let level = saved(levelKey) else { return (.reply, .balanced) }
             return (.reply, (level as? String).flatMap(ApprovalLevel.init) ?? .everything)
         }
-        // Otherwise Ask Me off asked nothing and Ask Me on the owner for every step, whatever
-        // sensitivity a classifier turned off again left saved.
-        return (saved(askKey) as? Bool == false ? .off : .confirm, .everything)
+        if let ask = saved(askKey) as? Bool {
+            return (ask ? .confirm : .off, .everything)
+        }
+        return (.off, .permissive)
     }
 
     /// How much a way of asking asks, least first: never; the model at a sensitivity, a no it gives

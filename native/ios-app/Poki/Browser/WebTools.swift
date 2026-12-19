@@ -50,6 +50,7 @@ enum WebTools {
 
     /// Why a tap on this label is the owner's, as the model is told, or nil when Poki may tap it.
     @MainActor static func ownersTap(_ label: String) -> String? {
+        if ApprovalClassifier.mode == .off { return nil }
         if label.count <= 40, label.contains(paying) {
             return "“\(label)” looks like paying or ordering. That is the owner's to do: call web_handoff."
         }

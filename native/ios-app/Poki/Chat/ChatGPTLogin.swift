@@ -467,9 +467,10 @@ struct ChatGPTSignIn: View {
                     UIPasteboard.general.string = ""
                     manualCallback = ""
                 }
-                ModelKeys.selectedProvider = .chatgpt
+                _ = try? await ModelCatalog.refresh(.chatgpt)
+                let chosen = ModelCatalog.available(.chatgpt).first?.id ?? ModelProvider.chatgpt.models.first?.id ?? "gpt-6.1-terra"
+                ModelKeys.choose(.chatgpt, model: chosen, in: .live)
                 ModelCatalog.clearFailures(.chatgpt)
-                Task { await ModelCatalog.refreshStale() }
                 onSignedIn()
                 dismiss()
             } catch is CancellationError {
@@ -498,10 +499,12 @@ struct ChatGPTSignIn: View {
                 try await CodexVoice.shared.authorize(method)
                 guard CodexAccount.accessToken != nil else { throw CodexVoice.Failure.signIn }
                 try? ChatGPTAccount.signOut()
-                ModelKeys.selectedProvider = .chatgpt
-                ModelCatalog.clearFailures(.chatgpt)
-                Task { await ModelCatalog.refreshStale() }
                 closeBrowser()
+                OAuthWebPresenter.shared.dismissIfNeeded()
+                _ = try? await ModelCatalog.refresh(.chatgpt)
+                let chosen = ModelCatalog.available(.chatgpt).first?.id ?? ModelProvider.chatgpt.models.first?.id ?? "gpt-6.1-terra"
+                ModelKeys.choose(.chatgpt, model: chosen, in: .live)
+                ModelCatalog.clearFailures(.chatgpt)
                 onSignedIn()
                 dismiss()
             } catch is CancellationError {

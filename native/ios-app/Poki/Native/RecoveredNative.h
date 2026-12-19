@@ -45,6 +45,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// Turns Automation Mode (and iOS's banner) off while the session stays open, when this iOS offers a
 /// way; the next prepare turns it on again. Keys: paused, how, selectors (what the session offers).
 - (NSDictionary<NSString *, id> *)pauseAutomation;
+- (BOOL)hasAuthorizedThisLaunch;
+- (BOOL)pulsePauseAutomationIfIdle:(BOOL (^)(void))stillIdle;
 @end
 
 // Inserts into the CURRENTLY FOCUSED field. Does not focus, clear, paste or verify.

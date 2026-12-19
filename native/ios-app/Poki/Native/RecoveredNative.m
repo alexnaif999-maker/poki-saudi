@@ -174,7 +174,7 @@ static BOOL SRABI(id target, SEL selector, const char *result, NSArray<NSString 
     NSRecursiveLock *_lifecycleLock;
     id _observed, _token, _enabled;
     uint64_t _generation, _enabledGeneration;
-    BOOL _invalidated, _reused, _handlerFired;
+    BOOL _invalidated, _reused, _handlerFired, _authorizedThisLaunch;
     /// When the enable of Automation Mode under way began (uptime), 0 while none is.
     NSTimeInterval _enablingSince;
     NSString *_closeDetail, *_rebindDetail;
@@ -318,6 +318,56 @@ static NSArray<NSString *> *SRSelectorsWith(Class cls, NSString *part) {
     [_prepareLock lock];
     @try { return [self prepareLocked:error enable:NO]; }
     @finally { [_prepareLock unlock]; }
+}
+- (BOOL)hasAuthorizedThisLaunch {
+    [_lifecycleLock lock];
+    BOOL value = _authorizedThisLaunch;
+    [_lifecycleLock unlock];
+    return value;
+}
+- (BOOL)pulsePauseAutomationIfIdle:(BOOL (^)(void))stillIdle {
+    if (![self hasAuthorizedThisLaunch] || (stillIdle && !stillIdle())) return NO;
+    if (![_prepareLock tryLock]) return NO;
+    @try {
+        if (stillIdle && !stillIdle()) return NO;
+        [_lifecycleLock lock];
+        id session = _observed;
+        BOOL active = session != nil && _enabled == session && !_invalidated && _token != nil && _enabledGeneration == _generation;
+        [_lifecycleLock unlock];
+        if (!active) return NO;
+
+        BOOL paused = NO;
+        static SEL directSel = NULL;
+        static SEL proxySel = NULL;
+        static dispatch_once_t onceToken;
+        dispatch_once(&onceToken, ^{
+            directSel = NSSelectorFromString(@"disableAutomationModeWithError:");
+            proxySel = NSSelectorFromString(@"_XCT_disableAutomationModeWithReply:");
+        });
+        if ([session respondsToSelector:directSel] && SRABI(session, directSel, "B", @[@"^@"])) {
+            NSError *err = nil;
+            paused = ((BOOL (*)(id, SEL, NSError **))objc_msgSend)(session, directSel, &err);
+        } else {
+            id proxy = [session respondsToSelector:@selector(daemonProxy)] ? [session daemonProxy] : nil;
+            NSMethodSignature *sig = [proxy methodSignatureForSelector:proxySel];
+            if (proxy && sig && sig.numberOfArguments == 3 && !strcmp([sig getArgumentTypeAtIndex:2], "@?")) {
+                dispatch_semaphore_t done = dispatch_semaphore_create(0);
+                __block BOOL answered = NO;
+                void (^reply)(void) = ^{ answered = YES; dispatch_semaphore_signal(done); };
+                ((void (*)(id, SEL, id))objc_msgSend)(proxy, proxySel, reply);
+                dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC));
+                paused = answered;
+            }
+        }
+        if (paused) {
+            [_lifecycleLock lock];
+            if (_observed == session) { _enabled = nil; _enabledGeneration = 0; }
+            [_lifecycleLock unlock];
+        }
+        return paused;
+    } @finally {
+        [_prepareLock unlock];
+    }
 }
 - (BOOL)automationOn {
     [_lifecycleLock lock];
@@ -484,7 +534,7 @@ static NSArray<NSString *> *SRSelectorsWith(Class cls, NSString *part) {
     if (!enabledNow) return nil;
     [_lifecycleLock lock];
     current = _observed == session && _generation == generation && !_invalidated && _token != nil;
-    if (current) { _enabled = session; _enabledGeneration = generation; }
+    if (current) { _enabled = session; _enabledGeneration = generation; _authorizedThisLaunch = YES; }
     [_lifecycleLock unlock];
     if (!current) { SRFail(error, @"native_session_invalidated"); return nil; }
     return session;
@@ -492,7 +542,7 @@ static NSArray<NSString *> *SRSelectorsWith(Class cls, NSString *part) {
 @end
 
 NSDictionary *SRInsertText(id session, NSString *text, SRActionContext *context, NSError **error) {
-    return SRInsertTextAtSpeed(session, text, 120, context, error);
+    return SRInsertTextAtSpeed(session, text, 480, context, error);
 }
 
 NSDictionary *SRInsertTextAtSpeed(id session, NSString *text, NSUInteger speed, SRActionContext *context, NSError **error) {
@@ -517,8 +567,8 @@ NSDictionary *SRInsertTextAtSpeed(id session, NSString *text, NSUInteger speed, 
         !SRABI(path, typing, "v", @[@"@", @"d", speedType, boolType])) {
         SRFail(error, @"text_event_abi_mismatch"); return nil;
     }
-    // typingSpeed is characters a second (1-240 kept; XCTest's own default is 60).
-    [path typeText:text atOffset:0 typingSpeed:MIN(240, MAX(1, speed)) shouldRedact:YES];
+    // typingSpeed is characters a second (up to 600 in Ultra-Turbo; XCTest's own default is 60).
+    [path typeText:text atOffset:0 typingSpeed:MIN(600, MAX(1, speed)) shouldRedact:YES];
     id record = [[recordClass alloc] initWithName:@"Recovered text"];
     if (![record respondsToSelector:@selector(addPointerEventPath:)] ||
         ![session respondsToSelector:@selector(daemonProxy)]) {

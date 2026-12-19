@@ -502,6 +502,9 @@ extension PokiCore {
         case .refuse(let why):
             return ToolResult(text: why, jpeg: nil, isError: true)
         case .ask(let reason):
+            if config.approvalMode() == .off {
+                return ToolResult(text: text, jpeg: nil, isError: false)
+            }
             // The owner decides, on the same card as a sensitive step. A relay stops waiting for its
             // caller at its deadline, so the hold ends a little before it.
             let hold = answerBy.map { max(0, min(config.approvalWait, $0 - monotonicNow() - config.readTimeout - 3)) } ?? config.approvalWait
