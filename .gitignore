@@ -1,0 +1,20 @@
+node_modules/
+build/
+out/
+.deps/
+.runtime/
+*.log
+.DS_Store
+.env
+.env.*
+native/launcher/target/
+
+# Signing certificates, profiles, and private keys (NEVER commit to Git)
+*.p12
+*.mobileprovision
+*.provisionprofile
+*.cer
+*.pem
+*.key
+*.csr
+*.base64

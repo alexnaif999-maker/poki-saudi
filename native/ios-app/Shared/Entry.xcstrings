@@ -1,0 +1,798 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Action Button": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "زر الإجراءات"
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "زر الإجراءات"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "زر الإجراءات"
+          }
+        }
+      }
+    },
+    "Allow Poki to use the microphone first.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسمح لبوكي يستخدم المايك أول."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسمح لبوكي يستخدم المايك أول."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسمح لبوكي يستخدم المايك أول."
+          }
+        }
+      }
+    },
+    "Choose a model in Poki’s settings, then return to Split View and try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختر نموذج من إعدادات بوكي، وبعدين ارجع لتقسيم الشاشة وجرّب مرة ثانية."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختر نموذج من إعدادات بوكي، وبعدين ارجع لتقسيم الشاشة وجرّب مرة ثانية."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختر نموذج من إعدادات بوكي، وبعدين ارجع لتقسيم الشاشة وجرّب مرة ثانية."
+          }
+        }
+      }
+    },
+    "Connection lost after Poki started working. Nothing was sent again. Check whether the rest of what you said went through.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انقطع الاتصال بعد ما بدأ بوكي يشتغل. ما أعدنا الإرسال؛ شيّك إذا باقي كلامك وصل ونفّذه."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انقطع الاتصال بعد ما بدأ بوكي يشتغل. ما أعدنا الإرسال؛ شيّك إذا باقي كلامك وصل ونفّذه."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انقطع الاتصال بعد ما بدأ بوكي يشتغل. ما أعدنا الإرسال؛ شيّك إذا باقي كلامك وصل ونفّذه."
+          }
+        }
+      }
+    },
+    "Connection lost after Poki started working. Only the unsent end will be sent as text. Check whether the earlier part was already handled.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انقطع الاتصال وبوكي شغّال. بنرسل آخر كلامك كنص، وشيّك على الجزء الأول إذا خلّصه."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انقطع الاتصال وبوكي شغّال. بنرسل آخر كلامك كنص، وشيّك على الجزء الأول إذا خلّصه."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انقطع الاتصال وبوكي شغّال. بنرسل آخر كلامك كنص، وشيّك على الجزء الأول إذا خلّصه."
+          }
+        }
+      }
+    },
+    "Finish setting up Poki first.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "كمّل إعداد بوكي بالأول."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "كمّل إعداد بوكي بالأول."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "كمّل إعداد بوكي بالأول."
+          }
+        }
+      }
+    },
+    "Gives Poki a task to do on this iPhone. Poki is an assistant that uses the apps on this iPhone the way you would, tapping and typing for you, and tells you when it is done.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يعطي بوكي شغلة ينفذها على الآيفون. بوكي مساعدك الذكي اللي يفتح التطبيقات ويضغط ويكتب عنك ويعلمك لا خلّص."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يعطي بوكي شغلة ينفذها على الآيفون. بوكي مساعدك الذكي اللي يفتح التطبيقات ويضغط ويكتب عنك ويعلمك لا خلّص."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يعطي بوكي شغلة ينفذها على الآيفون. بوكي مساعدك الذكي اللي يفتح التطبيقات ويضغط ويكتب عنك ويعلمك لا خلّص."
+          }
+        }
+      }
+    },
+    "Microphone": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المايك"
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المايك"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المايك"
+          }
+        }
+      }
+    },
+    "Off unless you ask for Split View. When on, Poki works in the two apps open side by side.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "طافي إلا إذا طلبت تقسيم الشاشة. إذا اشتغل، بوكي يتحكم بالتطبيقين المفتوحين جنب بعض."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "طافي إلا إذا طلبت تقسيم الشاشة. إذا اشتغل، بوكي يتحكم بالتطبيقين المفتوحين جنب بعض."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "طافي إلا إذا طلبت تقسيم الشاشة. إذا اشتغل، بوكي يتحكم بالتطبيقين المفتوحين جنب بعض."
+          }
+        }
+      }
+    },
+    "Open Poki to allow on-device speech recognition for when voice can’t connect.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افتح بوكي واسمح بالتعرف على الصوت داخل الجهاز عشان يخدمك حتى لو ضعف الاتصال."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افتح بوكي واسمح بالتعرف على الصوت داخل الجهاز عشان يخدمك حتى لو ضعف الاتصال."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افتح بوكي واسمح بالتعرف على الصوت داخل الجهاز عشان يخدمك حتى لو ضعف الاتصال."
+          }
+        }
+      }
+    },
+    "Poki Voice": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صوت بوكي"
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صوت بوكي"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صوت بوكي"
+          }
+        }
+      }
+    },
+    "Poki couldn’t start the task. The chat says why.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ما قدر بوكي يبدأ المهمة. افتح المحادثة وبتلقى السبب."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ما قدر بوكي يبدأ المهمة. افتح المحادثة وبتلقى السبب."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ما قدر بوكي يبدأ المهمة. افتح المحادثة وبتلقى السبب."
+          }
+        }
+      }
+    },
+    "Poki is busy. Wait for the current task to finish and try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي مشغول بمهمة ثانية الحين. انتظر يخلّصها وجرّب أبشر."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي مشغول بمهمة ثانية الحين. انتظر يخلّصها وجرّب أبشر."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي مشغول بمهمة ثانية الحين. انتظر يخلّصها وجرّب أبشر."
+          }
+        }
+      }
+    },
+    "Poki is doing a task. Here it is.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي شغّال على مهمة الحين، تفضل تفاصيلها."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي شغّال على مهمة الحين، تفضل تفاصيلها."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي شغّال على مهمة الحين، تفضل تفاصيلها."
+          }
+        }
+      }
+    },
+    "Poki is still busy, so this task didn’t start. Here is what Poki is doing.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي باقي مشغول بالمهمة اللي بيده، فما بدأ هذي. شف وش قاعد يسوي الحين."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي باقي مشغول بالمهمة اللي بيده، فما بدأ هذي. شف وش قاعد يسوي الحين."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي باقي مشغول بالمهمة اللي بيده، فما بدأ هذي. شف وش قاعد يسوي الحين."
+          }
+        }
+      }
+    },
+    "Poki opens its connection to this iPhone again and says whether it worked. The Poki Loopback shortcut uses it to repair the loopback.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يعيد بوكي تشغيل الاتصال مع الآيفون ويعلمك إذا ضبط."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يعيد بوكي تشغيل الاتصال مع الآيفون ويعلمك إذا ضبط."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يعيد بوكي تشغيل الاتصال مع الآيفون ويعلمك إذا ضبط."
+          }
+        }
+      }
+    },
+    "Poki started the task. Turn Poki on so it can act on the phone.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بدأ بوكي المهمة. شغّل بوكي عشان يقدر يتحكم بالجوال."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بدأ بوكي المهمة. شغّل بوكي عشان يقدر يتحكم بالجوال."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بدأ بوكي المهمة. شغّل بوكي عشان يقدر يتحكم بالجوال."
+          }
+        }
+      }
+    },
+    "Poki wasn’t ready. Try again in a moment.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي ما كان جاهز بلحظتها. عطها ثواني وجرّب مرة ثانية."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي ما كان جاهز بلحظتها. عطها ثواني وجرّب مرة ثانية."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي ما كان جاهز بلحظتها. عطها ثواني وجرّب مرة ثانية."
+          }
+        }
+      }
+    },
+    "Press and hold to talk. Press and hold again to end the conversation. You can also add Poki Voice to Control Center or the Lock Screen. To type a task, choose Send Task.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "علّق على الزر وتكلّم، وعلّق عليه مرة ثانية لإنهاء المكالمة. وتقدر تضيف صوت بوكي لمركز التحكم أو شاشة القفل."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "علّق على الزر وتكلّم، وعلّق عليه مرة ثانية لإنهاء المكالمة. وتقدر تضيف صوت بوكي لمركز التحكم أو شاشة القفل."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "علّق على الزر وتكلّم، وعلّق عليه مرة ثانية لإنهاء المكالمة. وتقدر تضيف صوت بوكي لمركز التحكم أو شاشة القفل."
+          }
+        }
+      }
+    },
+    "Reconnect Poki": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إعادة توصيل بوكي"
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إعادة توصيل بوكي"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إعادة توصيل بوكي"
+          }
+        }
+      }
+    },
+    "Send ${task} to Poki": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أرسل ${task} إلى بوكي"
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أرسل ${task} إلى بوكي"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أرسل ${task} إلى بوكي"
+          }
+        }
+      }
+    },
+    "Send Task": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إرسال مهمة"
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إرسال مهمة"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إرسال مهمة"
+          }
+        }
+      }
+    },
+    "Send Task to Poki": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إرسال مهمة لبوكي"
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إرسال مهمة لبوكي"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إرسال مهمة لبوكي"
+          }
+        }
+      }
+    },
+    "Set up Poki’s voice first.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جهّز إعدادات الصوت في بوكي بالأول."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جهّز إعدادات الصوت في بوكي بالأول."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جهّز إعدادات الصوت في بوكي بالأول."
+          }
+        }
+      }
+    },
+    "Settings › Action Button › Shortcut › Poki Voice": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الإعدادات › زر الإجراءات › اختصار › صوت بوكي"
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الإعدادات › زر الإجراءات › اختصار › صوت بوكي"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الإعدادات › زر الإجراءات › اختصار › صوت بوكي"
+          }
+        }
+      }
+    },
+    "Start or end a voice conversation with Poki.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابدأ أو قفّل المحادثة الصوتية مع بوكي."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابدأ أو قفّل المحادثة الصوتية مع بوكي."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابدأ أو قفّل المحادثة الصوتية مع بوكي."
+          }
+        }
+      }
+    },
+    "Talk": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تكلّم"
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تكلّم"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تكلّم"
+          }
+        }
+      }
+    },
+    "Talk with Poki in the current app. Poki opens if needed. Run again to end the talk or send unconfirmed speech as text if the connection failed.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سولف مع بوكي وأنت داخل تطبيقك الحالي، وبيفتح بوكي تلقائي إذا احتاج."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سولف مع بوكي وأنت داخل تطبيقك الحالي، وبيفتح بوكي تلقائي إذا احتاج."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سولف مع بوكي وأنت داخل تطبيقك الحالي، وبيفتح بوكي تلقائي إذا احتاج."
+          }
+        }
+      }
+    },
+    "Task": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المهمة"
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المهمة"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المهمة"
+          }
+        }
+      }
+    },
+    "The opening recording didn’t go through.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التسجيل الصوتي الأول ما مرّ، جرّب تعيده."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التسجيل الصوتي الأول ما مرّ، جرّب تعيده."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التسجيل الصوتي الأول ما مرّ، جرّب تعيده."
+          }
+        }
+      }
+    },
+    "Turn on Poki with on-device automation, then open the two apps in Split View and run the shortcut again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فعّل التحكم التلقائي في بوكي، وافتح التطبيقين بتقسيم الشاشة وشغّل الاختصار من جديد."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فعّل التحكم التلقائي في بوكي، وافتح التطبيقين بتقسيم الشاشة وشغّل الاختصار من جديد."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فعّل التحكم التلقائي في بوكي، وافتح التطبيقين بتقسيم الشاشة وشغّل الاختصار من جديد."
+          }
+        }
+      }
+    },
+    "Use Split View": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استخدم تقسيم الشاشة"
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استخدم تقسيم الشاشة"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استخدم تقسيم الشاشة"
+          }
+        }
+      }
+    },
+    "Voice couldn’t connect, and I couldn’t turn the recording into text.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر الاتصال الصوتي وما قدرت أحوّل التسجيل لنص."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر الاتصال الصوتي وما قدرت أحوّل التسجيل لنص."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر الاتصال الصوتي وما قدرت أحوّل التسجيل لنص."
+          }
+        }
+      }
+    },
+    "Voice couldn’t connect. I’ll handle this as text.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ما شبك الصوت، بكمل لك الطلب كنص الحين."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ما شبك الصوت، بكمل لك الطلب كنص الحين."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ما شبك الصوت، بكمل لك الطلب كنص الحين."
+          }
+        }
+      }
+    },
+    "What Poki should do, in your own words, with every detail you gave, such as the app to use, names, times and amounts.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "وش تبي بوكي يسوي؟ اكتبها بأسلوبك مع التفاصيل مثل اسم التطبيق والأسماء والوقت والمبلغ."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "وش تبي بوكي يسوي؟ اكتبها بأسلوبك مع التفاصيل مثل اسم التطبيق والأسماء والوقت والمبلغ."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "وش تبي بوكي يسوي؟ اكتبها بأسلوبك مع التفاصيل مثل اسم التطبيق والأسماء والوقت والمبلغ."
+          }
+        }
+      }
+    },
+    "What should Poki do?": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آمرني، وش تبي نسوي؟"
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آمرني، وش تبي نسوي؟"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آمرني، وش تبي نسوي؟"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

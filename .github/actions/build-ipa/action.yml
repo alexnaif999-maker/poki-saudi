@@ -1,0 +1,212 @@
+# Builds Poki's unsigned IPA(s) for the phone across both upstream and personal GitHub repositories.
+name: Build Poki IPA
+description: Unsigned Poki IPA for the phone, compatible with GitHub-hosted macos-26 runners
+
+inputs:
+  version:
+    description: CFBundleShortVersionString (default native/ios-app/VERSION)
+    required: false
+    default: ''
+  build:
+    description: CFBundleVersion (default the run number)
+    required: false
+    default: ''
+  editions:
+    description: external and/or local
+    required: false
+    default: external
+
+outputs:
+  rust-key:
+    description: Cache key of the Rust library
+    value: ${{ steps.rust-key.outputs.key }}
+  rust-hit:
+    description: "'true' when the Rust library came from the cache"
+    value: ${{ steps.rust.outputs.cache-hit }}
+  codex-voice-key:
+    description: Cache key of the Codex Voice Rust static library
+    value: ${{ steps.codex-voice-key.outputs.key }}
+  codex-voice-hit:
+    description: "'true' when the Codex Voice Rust static library came from the cache"
+    value: ${{ steps.codex-voice.outputs.cache-hit }}
+  xcode-version:
+    description: Selected stable Xcode version
+    value: ${{ steps.toolchain.outputs.xcode-version }}
+  xcode-build:
+    description: Selected stable Xcode build number
+    value: ${{ steps.toolchain.outputs.xcode-build }}
+  sdk-name:
+    description: Selected iOS SDK canonical name
+    value: ${{ steps.toolchain.outputs.sdk-name }}
+  sdk-version:
+    description: Selected iOS SDK version
+    value: ${{ steps.toolchain.outputs.sdk-version }}
+  sdk-build:
+    description: Selected iOS SDK build number
+    value: ${{ steps.toolchain.outputs.sdk-build }}
+
+runs:
+  using: composite
+  steps:
+    - name: Normalize script permissions & LF endings
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        import os, pathlib, stat
+        for root, _, files in os.walk("."):
+            if "/.git" in root or root == "./.git":
+                continue
+            for name in files:
+                p = pathlib.Path(root) / name
+                if p.suffix in {".sh", ".py", ".mjs"} or p.parts[:2] == ("bin", "setup"):
+                    b = p.read_bytes()
+                    if b"\r\n" in b:
+                        p.write_bytes(b.replace(b"\r\n", b"\n"))
+                    p.chmod(p.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        PY
+        echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+        echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+        echo "CMAKE_POLICY_VERSION_MINIMUM=3.5" >> "$GITHUB_ENV"
+
+    - id: toolchain
+      name: Select stable Xcode 26+ & verify Metal Toolchain
+      shell: bash
+      run: |
+        set -euo pipefail
+        ls -ld /Applications/Xcode*.app 2>/dev/null || true
+        XCODE="$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i -E 'beta|rc|preview|seed' | sort -V | tail -1 || true)"
+        if [ -z "$XCODE" ]; then
+          XCODE="$(ls -d /Applications/Xcode*.app 2>/dev/null | grep -v -i -E 'beta|rc|preview|seed' | sort -V | tail -1 || true)"
+        fi
+        if [ -z "$XCODE" ]; then
+          XCODE="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+        fi
+        sudo xcode-select -s "$XCODE/Contents/Developer"
+        VER_OUT="$(xcodebuild -version)"
+        printf '%s\n' "$VER_OUT"
+        XCODE_VER="$(printf '%s\n' "$VER_OUT" | awk '/^Xcode / {print $2; exit}')"
+        XCODE_BLD="$(printf '%s\n' "$VER_OUT" | awk '/^Build version / {print $3; exit}')"
+        SDK_VER="$(xcrun --sdk iphoneos --show-sdk-version)"
+        SDK_BLD="$(xcrun --sdk iphoneos --show-sdk-build-version)"
+        {
+          echo "xcode-version=${XCODE_VER:-26.0}"
+          echo "xcode-build=${XCODE_BLD:-unknown}"
+          echo "sdk-name=iphoneos${SDK_VER}"
+          echo "sdk-version=${SDK_VER}"
+          echo "sdk-build=${SDK_BLD:-unknown}"
+        } >> "$GITHUB_OUTPUT"
+
+        said="$(xcrun metal --version 2>&1 || true)"
+        case "$said" in
+          *"missing Metal Toolchain"*|*"unable to find utility"*)
+            xcodebuild -downloadComponent MetalToolchain || true
+            ;;
+        esac
+
+        if [ "$(printf '%s\n' 27.3 "$SDK_VER" | sort -V | head -1)" = 27.3 ]; then
+          echo "POKI_SIRI_TOOLS_FLAG=POKI_SIRI_TOOLS" >> "$GITHUB_ENV"
+        else
+          echo "POKI_SIRI_TOOLS_FLAG=" >> "$GITHUB_ENV"
+        fi
+
+    - id: rust-key
+      shell: bash
+      run: echo "key=launcher-v2-${{ hashFiles('native/launcher/src/**', 'native/launcher/include/**', 'native/launcher/Cargo.*', 'native/launcher/fetch-idevice.sh', 'native/patches/**', 'bin/setup', 'desktop/core/src/**', 'desktop/core/Cargo.*') }}" >> "$GITHUB_OUTPUT"
+    - id: rust
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~/.cargo/registry
+          native/launcher/target
+        key: ${{ steps.rust-key.outputs.key }}
+        restore-keys: launcher-v2-
+
+    - id: codex-voice-key
+      shell: bash
+      run: echo "key=codex-voice-v2-${{ hashFiles('native/codex-voice/build.sh', 'native/codex-voice/Cargo.toml', 'native/codex-voice/src/**', 'native/codex-voice/poki_codex_voice.h') }}" >> "$GITHUB_OUTPUT"
+    - id: codex-voice
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          build/codex-voice/aarch64-apple-ios/target/aarch64-apple-ios/release/libpoki_codex_voice.a
+          build/codex-voice/aarch64-apple-ios/target/aarch64-apple-ios/release/libpoki_codex_voice.a.sha256
+        key: ${{ steps.codex-voice-key.outputs.key }}
+
+    - name: PokiLauncher (Rust static library for the phone)
+      if: steps.rust.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        POKI_BUILD_RELEASE_REPO: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        /bin/bash native/launcher/fetch-idevice.sh
+        rustup update stable --no-self-update && rustup default stable
+        rustup target add aarch64-apple-ios
+        cargo build --release --locked --target aarch64-apple-ios --manifest-path native/launcher/Cargo.toml
+        ls -la native/launcher/target/aarch64-apple-ios/release/libpoki_launcher.a
+
+    - name: Codex Voice (Rust static library for the phone)
+      if: steps.codex-voice.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [ ! -f native/codex-voice/build.sh ]; then
+          exit 0
+        fi
+        rustup update stable --no-self-update && rustup default stable
+        /bin/bash native/codex-voice/build.sh build aarch64-apple-ios
+        ls -la build/codex-voice/aarch64-apple-ios/target/aarch64-apple-ios/release/libpoki_codex_voice.a
+
+    - name: Assets and project
+      shell: bash
+      run: |
+        /bin/bash native/ios-app/scripts/make-assets.sh
+        command -v xcodegen >/dev/null || brew install xcodegen
+        xcodegen generate --spec native/ios-app/project.yml
+        xcodegen generate --spec native/ios-app/project-external.yml
+
+    - name: Build and package (unsigned)
+      shell: bash
+      env:
+        RELEASE_VERSION: ${{ inputs.version }}
+        RELEASE_BUILD: ${{ inputs.build }}
+        POKI_EDITIONS: ${{ inputs.editions }}
+        OTA_REPO: ${{ github.repository }}
+        OTA_BRANCH: ${{ github.ref_name }}
+      run: |
+        set -euo pipefail
+        mkdir -p build out
+        VERSION="${RELEASE_VERSION:-$(tr -d ' \r\n' < native/ios-app/VERSION)}"
+        BUILD="${RELEASE_BUILD:-${GITHUB_RUN_NUMBER:-1}}"
+        for edition in ${POKI_EDITIONS:-external}; do
+          project=Poki
+          ipa=Poki-unsigned.ipa
+          if [ "$edition" = external ]; then project=PokiExternal; ipa=Poki-external-unsigned.ipa; fi
+          echo "::group::$edition edition"
+          set +e
+          xcodebuild build \
+            -project "native/ios-app/$project.xcodeproj" -scheme Poki -configuration Release \
+            -destination generic/platform=iOS -derivedDataPath "build/app-$edition" \
+            -skipMacroValidation -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO ARCHS=arm64 \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
+            POKI_OTA_REPO="$OTA_REPO" POKI_OTA_BRANCH="${OTA_BRANCH:-main}" \
+            POKI_SIRI_TOOLS_FLAG="${POKI_SIRI_TOOLS_FLAG:-}" \
+            2>&1 | tee "build/app-$edition.log" | grep --line-buffered -E "error:|BUILD (SUCCEEDED|FAILED)|\*\* |^=== BUILD TARGET|^PhaseScriptExecution |^SwiftDriver |^Ld "
+          XC_STATUS="${PIPESTATUS[0]}"
+          set -e
+          if [ "$XC_STATUS" -ne 0 ]; then
+            grep -n -C 4 -E "error:|fatal error:|ld: |clang: error:" "build/app-$edition.log" | tail -n 160 || tail -n 120 "build/app-$edition.log"
+            exit "$XC_STATUS"
+          fi
+          /bin/bash native/ios-app/scripts/package-app.sh \
+            "build/app-$edition/Build/Products/Release-iphoneos/Poki.app" \
+            "$edition" "out/$ipa" "$VERSION" "$BUILD"
+          python3 native/ios-app/scripts/export-signing.py \
+            "build/app-$edition/Build/Products/Release-iphoneos/Poki.app" \
+            "$edition" "out/signing/$edition"
+          echo "::endgroup::"
+        done
+        ditto -c -k --keepParent out/signing out/Poki-signing.zip
+        (cd out && shasum -a 256 *.ipa | tee SHA256SUMS)

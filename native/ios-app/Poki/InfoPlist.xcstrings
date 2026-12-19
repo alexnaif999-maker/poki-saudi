@@ -1,0 +1,270 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "CFBundleDisplayName": {
+      "comment": "Info.plist",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poki"
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poki"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poki"
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription": {
+      "comment": "Info.plist",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يحتاج الكاميرا عشان تصور وترسل بالمحادثة، وعشان تمسح باركود الربط من جهازك."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يحتاج الكاميرا عشان تصور وترسل بالمحادثة، وعشان تمسح باركود الربط من جهازك."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يحتاج الكاميرا عشان تصور وترسل بالمحادثة، وعشان تمسح باركود الربط من جهازك."
+          }
+        }
+      }
+    },
+    "NSFaceIDUsageDescription": {
+      "comment": "Info.plist",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يستخدم بصمة الوجه (Face ID) عشان يقفل التطبيق وسجل الشاشة وما يفتحها أحد غيرك."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يستخدم بصمة الوجه (Face ID) عشان يقفل التطبيق وسجل الشاشة وما يفتحها أحد غيرك."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يستخدم بصمة الوجه (Face ID) عشان يقفل التطبيق وسجل الشاشة وما يفتحها أحد غيرك."
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "comment": "Info.plist",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يتصل بخدمات التطوير على جوالك عشان الاقتران والتحكم التلقائي، وبالربط الصوتي مع جهازك الماك."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يتصل بخدمات التطوير على جوالك عشان الاقتران والتحكم التلقائي، وبالربط الصوتي مع جهازك الماك."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يتصل بخدمات التطوير على جوالك عشان الاقتران والتحكم التلقائي، وبالربط الصوتي مع جهازك الماك."
+          }
+        }
+      }
+    },
+    "NSLocationAlwaysAndWhenInUseUsageDescription": {
+      "comment": "Info.plist",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يبقى شغّال بالخلفية وقت تفعيله عشان يوصله الوكيل بأي وقت. تطمّن، ما يسجّل موقعك ولا يرسله لأي جهة أبد."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يبقى شغّال بالخلفية وقت تفعيله عشان يوصله الوكيل بأي وقت. تطمّن، ما يسجّل موقعك ولا يرسله لأي جهة أبد."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يبقى شغّال بالخلفية وقت تفعيله عشان يوصله الوكيل بأي وقت. تطمّن، ما يسجّل موقعك ولا يرسله لأي جهة أبد."
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription": {
+      "comment": "Info.plist",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يبقى شغّال بالخلفية وقت تفعيله عشان يوصله الوكيل بأي وقت. تطمّن، ما يسجّل موقعك ولا يرسله لأي جهة أبد."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يبقى شغّال بالخلفية وقت تفعيله عشان يوصله الوكيل بأي وقت. تطمّن، ما يسجّل موقعك ولا يرسله لأي جهة أبد."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يبقى شغّال بالخلفية وقت تفعيله عشان يوصله الوكيل بأي وقت. تطمّن، ما يسجّل موقعك ولا يرسله لأي جهة أبد."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription": {
+      "comment": "Info.plist",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يسمعك وقت المحادثة الصوتية عشان يفهم طلبك وينفذه لك."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يسمعك وقت المحادثة الصوتية عشان يفهم طلبك وينفذه لك."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يسمعك وقت المحادثة الصوتية عشان يفهم طلبك وينفذه لك."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryAddUsageDescription": {
+      "comment": "Info.plist",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يحفظ الصور اللي تسحبها من الماك في ألبوم الصور عشان ترفقها برسائلك."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يحفظ الصور اللي تسحبها من الماك في ألبوم الصور عشان ترفقها برسائلك."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يحفظ الصور اللي تسحبها من الماك في ألبوم الصور عشان ترفقها برسائلك."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryUsageDescription": {
+      "comment": "Info.plist",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يعرض لك آخر صورك لما تضيف مرفق بالرسالة عشان ترسلها بضغطة وحدة."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يعرض لك آخر صورك لما تضيف مرفق بالرسالة عشان ترسلها بضغطة وحدة."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يعرض لك آخر صورك لما تضيف مرفق بالرسالة عشان ترسلها بضغطة وحدة."
+          }
+        }
+      }
+    },
+    "NSScreenCaptureUsageDescription": {
+      "comment": "Info.plist",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يسمع صوت التطبيق اللي تختار تشاركه عشان يجاوبك على أي سؤال عنه."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يسمع صوت التطبيق اللي تختار تشاركه عشان يجاوبك على أي سؤال عنه."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يسمع صوت التطبيق اللي تختار تشاركه عشان يجاوبك على أي سؤال عنه."
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription": {
+      "comment": "Info.plist",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يستخدم التعرف على الكلام للإملاء الصوتي داخل الجهاز، وتحويل كلامك لنص لو تعذّر الاتصال الصوتي المباشر."
+          }
+        },
+        "ar-SA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يستخدم التعرف على الكلام للإملاء الصوتي داخل الجهاز، وتحويل كلامك لنص لو تعذّر الاتصال الصوتي المباشر."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوكي يستخدم التعرف على الكلام للإملاء الصوتي داخل الجهاز، وتحويل كلامك لنص لو تعذّر الاتصال الصوتي المباشر."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

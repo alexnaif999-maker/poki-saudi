@@ -1,0 +1,45 @@
+# Unsigned IPA build on macOS 26 (works identically on any GitHub repository without requiring private self-hosted Xcode 27 runners).
+name: iOS IPA
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version: { type: string, required: false, default: '' }
+      build: { type: string, required: false, default: '' }
+      editions: { type: string, required: false, default: external }
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - id: build
+        uses: ./.github/actions/build-ipa
+        with:
+          version: ${{ inputs.version }}
+          build: ${{ inputs.build }}
+          editions: ${{ inputs.editions || 'external' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Poki-unsigned
+          path: out/
+          if-no-files-found: error
+      - if: steps.build.outputs.rust-hit != 'true' && steps.build.outputs.rust-key != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            native/launcher/target
+          key: ${{ steps.build.outputs.rust-key }}
+      - if: steps.build.outputs.codex-voice-hit != 'true' && steps.build.outputs.codex-voice-key != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/codex-voice/aarch64-apple-ios/target/aarch64-apple-ios/release/libpoki_codex_voice.a
+            build/codex-voice/aarch64-apple-ios/target/aarch64-apple-ios/release/libpoki_codex_voice.a.sha256
+          key: ${{ steps.build.outputs.codex-voice-key }}

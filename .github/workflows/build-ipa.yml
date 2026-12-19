@@ -1,0 +1,622 @@
+# بناء ونشر الترقية الهوائية التلقائية (OTA) لتطبيق بوكي بدون جهاز Mac عبر GitHub Actions
+# - تعديل ملف ota-config.json في المستودع يحدّث التطبيق أونلاين فوراً بدون تشغيل هذا البناء وبدون IPA جديد!
+# - عند تعديل أي كود أو تشغيل الإجراء يدوياً، يبني هذا السيرفر السحابي (macOS 26 + Xcode 26) ملف الـ IPA تلقائياً،
+#   ويربطه بمستودعك، وينشر إصدار GitHub Release هوائي جاهز للترقية فوق النسخة الحالية بدون حذف التطبيق أو ضياع حساباتك!
+
+name: Build Poki iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      export_method:
+        description: "طريقة التوقيع عند توفر الشهادة (auto يكتشفها تلقائياً من ملف mobileprovision)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - ad-hoc
+          - app-store-connect
+          - development
+      edition:
+        description: "نسخة الاتصال (external هي النسخة القياسية لجميع الحسابات)"
+        required: false
+        default: "external"
+        type: choice
+        options:
+          - external
+          - local
+      publish_release:
+        description: "نشر التحديث الهوائي التلقائي في GitHub Releases لتحديث الجوال مباشرة"
+        required: false
+        default: true
+        type: boolean
+  push:
+    branches:
+      - main
+      - master
+    paths-ignore:
+      - "ota-config.json"
+      - "**.md"
+
+concurrency:
+  group: build-poki-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    name: Build & Publish Poki OTA IPA (macOS 26 Cloud Runner)
+    runs-on: macos-26
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Normalize Script Permissions & Line Endings
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, pathlib, stat
+
+          exts = {".sh", ".py", ".mjs"}
+          count = 0
+          for root, dirs, files in os.walk("."):
+              if "/.git" in root or root == "./.git":
+                  continue
+              for name in files:
+                  p = pathlib.Path(root) / name
+                  if p.suffix in exts or p.parts[:2] == ("bin", "setup"):
+                      data = p.read_bytes()
+                      if b"\r\n" in data:
+                          data = data.replace(b"\r\n", b"\n")
+                          p.write_bytes(data)
+                      mode = p.stat().st_mode
+                      p.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                      count += 1
+          print(f"Normalized permissions and LF line endings on {count} scripts.")
+          PY
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "CMAKE_POLICY_VERSION_MINIMUM=3.5" >> "$GITHUB_ENV"
+
+      - name: Select Stable Xcode 26+ & Verify Metal Toolchain
+        id: xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -ld /Applications/Xcode*.app 2>/dev/null || true
+          XCODE="$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i -E 'beta|rc|preview|seed' | sort -V | tail -1 || true)"
+          if [ -z "$XCODE" ]; then
+            XCODE="$(ls -d /Applications/Xcode*.app 2>/dev/null | grep -v -i -E 'beta|rc|preview|seed' | sort -V | tail -1 || true)"
+          fi
+          if [ -z "$XCODE" ]; then
+            XCODE="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          fi
+          echo "Selecting Xcode at: $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+          said="$(xcrun metal --version 2>&1 || true)"
+          case "$said" in
+            *"missing Metal Toolchain"*|*"unable to find utility"*)
+              echo "Downloading Metal Toolchain..."
+              xcodebuild -downloadComponent MetalToolchain || true
+              ;;
+          esac
+
+          SDK_VER="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "iOS SDK version: $SDK_VER"
+          echo "sdk_version=$SDK_VER" >> "$GITHUB_OUTPUT"
+          if [ "$(printf '%s\n' 27.3 "$SDK_VER" | sort -V | head -1)" = "27.3" ]; then
+            echo "POKI_SIRI_TOOLS_FLAG=POKI_SIRI_TOOLS" >> "$GITHUB_ENV"
+          else
+            echo "POKI_SIRI_TOOLS_FLAG=" >> "$GITHUB_ENV"
+          fi
+
+      - name: Compute Rust cache keys
+        id: cache-keys
+        shell: bash
+        run: |
+          REPO_SLUG="$(printf '%s' "${GITHUB_REPOSITORY}" | tr '/' '_')"
+          echo "launcher=launcher-v2-${REPO_SLUG}-${{ hashFiles('native/launcher/src/**', 'native/launcher/include/**', 'native/launcher/Cargo.*', 'native/launcher/fetch-idevice.sh', 'native/patches/**', 'desktop/core/src/**') }}" >> "$GITHUB_OUTPUT"
+          echo "voice=codex-voice-v2-${{ hashFiles('native/codex-voice/build.sh', 'native/codex-voice/Cargo.toml', 'native/codex-voice/src/**', 'native/codex-voice/poki_codex_voice.h') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore PokiLauncher Rust cache
+        id: cache-launcher
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            native/launcher/target
+          key: ${{ steps.cache-keys.outputs.launcher }}
+          restore-keys: launcher-v2-
+
+      - name: Restore Codex Voice Rust cache
+        id: cache-voice
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/codex-voice/aarch64-apple-ios/target/aarch64-apple-ios/release/libpoki_codex_voice.a
+            build/codex-voice/aarch64-apple-ios/target/aarch64-apple-ios/release/libpoki_codex_voice.a.sha256
+          key: ${{ steps.cache-keys.outputs.voice }}
+
+      - name: Build PokiLauncher static library (aarch64-apple-ios)
+        if: steps.cache-launcher.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          POKI_BUILD_RELEASE_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          /bin/bash native/launcher/fetch-idevice.sh
+          rustup update stable --no-self-update && rustup default stable
+          rustup target add aarch64-apple-ios
+          cargo build --release --locked --target aarch64-apple-ios --manifest-path native/launcher/Cargo.toml
+          ls -lh native/launcher/target/aarch64-apple-ios/release/libpoki_launcher.a
+
+      - name: Build Codex Voice static library (aarch64-apple-ios)
+        if: steps.cache-voice.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f native/codex-voice/build.sh ]; then
+            rustup update stable --no-self-update && rustup default stable
+            /bin/bash native/codex-voice/build.sh build aarch64-apple-ios
+            ls -lh build/codex-voice/aarch64-apple-ios/target/aarch64-apple-ios/release/libpoki_codex_voice.a
+          fi
+
+      - name: Generate Asset Catalogs & Xcode Projects
+        shell: bash
+        run: |
+          set -euo pipefail
+          /bin/bash native/ios-app/scripts/make-assets.sh
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate --spec native/ios-app/project.yml
+          xcodegen generate --spec native/ios-app/project-external.yml
+
+      - name: Build & Package Unsigned IPA + SelfSigner OTA Assets
+        shell: bash
+        env:
+          EDITION: ${{ inputs.edition || 'external' }}
+          OTA_REPO: ${{ github.repository }}
+          OTA_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p build out
+          VERSION="$(tr -d ' \r\n' < native/ios-app/VERSION)"
+          BUILD="${GITHUB_RUN_NUMBER:-1}"
+          PROJECT="PokiExternal"
+          if [ "$EDITION" = "local" ]; then PROJECT="Poki"; fi
+          LOG_FILE="build/xcodebuild-${EDITION}.log"
+
+          set +e
+          xcodebuild build \
+            -project "native/ios-app/${PROJECT}.xcodeproj" \
+            -scheme Poki \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath "build/app-${EDITION}" \
+            -skipMacroValidation \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            ARCHS=arm64 \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD" \
+            POKI_OTA_REPO="$OTA_REPO" \
+            POKI_OTA_BRANCH="${OTA_BRANCH:-main}" \
+            POKI_SIRI_TOOLS_FLAG="${POKI_SIRI_TOOLS_FLAG:-}" \
+            2>&1 | tee "$LOG_FILE" | grep --line-buffered -E "error:|BUILD (SUCCEEDED|FAILED)|\*\* |^=== BUILD TARGET|^PhaseScriptExecution |^SwiftDriver |^Ld "
+          XC_STATUS="${PIPESTATUS[0]}"
+          set -e
+
+          if [ "$XC_STATUS" -ne 0 ]; then
+            echo "::error::xcodebuild exited with status $XC_STATUS — printing compiler/linker errors:"
+            grep -n -C 4 -E "error:|fatal error:|ld: |clang: error:" "$LOG_FILE" | tail -n 160 || tail -n 120 "$LOG_FILE"
+            {
+              echo "## ❌ تفاصيل خطأ البناء في Xcode"
+              echo '```'
+              grep -n -C 3 -E "error:|fatal error:|ld: |clang: error:" "$LOG_FILE" | tail -n 120 || tail -n 80 "$LOG_FILE"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$XC_STATUS"
+          fi
+
+          APP_BUNDLE="build/app-${EDITION}/Build/Products/Release-iphoneos/Poki.app"
+          /bin/bash native/ios-app/scripts/package-app.sh \
+            "$APP_BUNDLE" \
+            "$EDITION" \
+            "out/Poki-Saudi-${VERSION}-unsigned.ipa" \
+            "$VERSION" \
+            "$BUILD"
+
+          cp "out/Poki-Saudi-${VERSION}-unsigned.ipa" "out/Poki-external-${VERSION}-${BUILD}.ipa"
+
+          python3 native/ios-app/scripts/export-signing.py \
+            "$APP_BUNDLE" \
+            "$EDITION" \
+            "out/signing/${EDITION}"
+          ditto -c -k --keepParent out/signing out/Poki-signing.zip
+          rm -rf out/signing
+          ls -lh out/*.ipa out/Poki-signing.zip
+
+      - name: Build & Export Signed IPA (Runs automatically when Signing Secrets exist)
+        id: signed
+        shell: bash
+        env:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          BUILD_PROVISION_PROFILE_BASE64: ${{ secrets.BUILD_PROVISION_PROFILE_BASE64 }}
+          WIDGET_PROVISION_PROFILE_BASE64: ${{ secrets.WIDGET_PROVISION_PROFILE_BASE64 }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          REQUESTED_METHOD: ${{ inputs.export_method || 'auto' }}
+          OTA_REPO: ${{ github.repository }}
+          OTA_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BUILD_CERTIFICATE_BASE64:-}" ] || [ -z "${BUILD_PROVISION_PROFILE_BASE64:-}" ]; then
+            echo "signed_bundle_id=nz.zheha.poki" >> "$GITHUB_OUTPUT"
+            echo "has_signed=false" >> "$GITHUB_OUTPUT"
+            echo "No signing secrets configured — skipping signed IPA export (unsigned IPA + SelfSigner OTA bundle are ready in out/)."
+            exit 0
+          fi
+
+          VERSION="$(tr -d ' \r\n' < native/ios-app/VERSION)"
+          BUILD="${GITHUB_RUN_NUMBER:-1}"
+          KC_PASS="${KEYCHAIN_PASSWORD:-$(openssl rand -hex 24)}"
+          CERTIFICATE_PATH="$RUNNER_TEMP/build_certificate.p12"
+          PP_PATH="$RUNNER_TEMP/build_profile.mobileprovision"
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+
+          printf '%s' "$BUILD_CERTIFICATE_BASE64" | tr -d ' \r\n' | base64 --decode > "$CERTIFICATE_PATH"
+          printf '%s' "$BUILD_PROVISION_PROFILE_BASE64" | tr -d ' \r\n' | base64 --decode > "$PP_PATH"
+
+          security create-keychain -p "$KC_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KC_PASS" "$KEYCHAIN_PATH"
+          security import "$CERTIFICATE_PATH" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+
+          PROFILES_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
+          mkdir -p "$PROFILES_DIR"
+
+          WIDGET_PP_PATH=""
+          if [ -n "${WIDGET_PROVISION_PROFILE_BASE64:-}" ]; then
+            WIDGET_PP_PATH="$RUNNER_TEMP/widget_profile.mobileprovision"
+            printf '%s' "$WIDGET_PROVISION_PROFILE_BASE64" | tr -d ' \r\n' | base64 --decode > "$WIDGET_PP_PATH"
+          fi
+
+          ENV_VARS_FILE="$RUNNER_TEMP/signing_vars.sh"
+          python3 - "$PP_PATH" "$WIDGET_PP_PATH" "$PROFILES_DIR" "$RUNNER_TEMP" "$REQUESTED_METHOD" "$ENV_VARS_FILE" <<'PY'
+          import os, plistlib, shlex, shutil, subprocess, sys
+
+          pp_path, widget_pp_path, profiles_dir, runner_temp, req_method, env_out = sys.argv[1:7]
+
+          def read_profile(path):
+              xml_bytes = subprocess.check_output(["security", "cms", "-D", "-i", path])
+              data = plistlib.loads(xml_bytes)
+              uuid = data["UUID"]
+              shutil.copyfile(path, os.path.join(profiles_dir, f"{uuid}.mobileprovision"))
+              team_id = data["TeamIdentifier"][0]
+              name = data["Name"]
+              ent = data.get("Entitlements", {})
+              app_id = ent.get("application-identifier", f"{team_id}.nz.zheha.poki")
+              prefix = f"{team_id}."
+              bundle_id = app_id[len(prefix):] if app_id.startswith(prefix) else app_id
+              app_groups = ent.get("com.apple.security.application-groups", [])
+              has_devices = "ProvisionedDevices" in data
+              all_devices = bool(data.get("ProvisionsAllDevices"))
+              get_task_allow = bool(ent.get("get-task-allow"))
+              if all_devices:
+                  detected_method = "enterprise"
+              elif get_task_allow:
+                  detected_method = "development"
+              elif has_devices:
+                  detected_method = "ad-hoc"
+              else:
+                  detected_method = "app-store-connect"
+              return {
+                  "uuid": uuid,
+                  "name": name,
+                  "team_id": team_id,
+                  "bundle_id": bundle_id,
+                  "app_groups": app_groups,
+                  "method": detected_method,
+              }
+
+          main_prof = read_profile(pp_path)
+          widget_prof = read_profile(widget_pp_path) if widget_pp_path and os.path.exists(widget_pp_path) else None
+
+          is_wildcard = main_prof["bundle_id"].endswith("*")
+          if is_wildcard:
+              base_prefix = main_prof["bundle_id"].rstrip("*").rstrip(".")
+              app_bundle_id = f"{base_prefix}.poki" if base_prefix else "nz.zheha.poki"
+          else:
+              app_bundle_id = main_prof["bundle_id"]
+
+          method = main_prof["method"] if req_method == "auto" else req_method
+          if method == "app-store":
+              method = "app-store-connect"
+          cert_kind = "Apple Development" if method == "development" else "Apple Distribution"
+
+          profiles_map = {app_bundle_id: main_prof["name"]}
+          widget_bundle_id = f"{app_bundle_id}.widgets"
+          widget_profile_name = ""
+
+          if widget_prof:
+              include_widget = True
+              widget_bundle_id = widget_prof["bundle_id"] if not widget_prof["bundle_id"].endswith("*") else f"{app_bundle_id}.widgets"
+              widget_profile_name = widget_prof["name"]
+              profiles_map[widget_bundle_id] = widget_profile_name
+          elif is_wildcard:
+              include_widget = True
+              widget_profile_name = main_prof["name"]
+              profiles_map[widget_bundle_id] = widget_profile_name
+          else:
+              include_widget = False
+
+          export_opts = {
+              "method": method,
+              "signingStyle": "manual",
+              "teamID": main_prof["team_id"],
+              "signingCertificate": cert_kind,
+              "compileBitcode": False,
+              "stripSwiftSymbols": True,
+              "provisioningProfiles": profiles_map,
+          }
+          with open(os.path.join(runner_temp, "ExportOptions.auto.plist"), "wb") as f:
+              plistlib.dump(export_opts, f)
+
+          app_group = main_prof["app_groups"][0] if main_prof["app_groups"] else f"group.{app_bundle_id}"
+          if include_widget:
+              spec_file = "native/ios-app/project-signed-dual.yml"
+              proj_name = "PokiSignedDual"
+          elif main_prof["app_groups"]:
+              spec_file = "native/ios-app/project-signed-single.yml"
+              proj_name = "PokiSignedSingle"
+          else:
+              spec_file = "native/ios-app/project-signed-single-basic.yml"
+              proj_name = "PokiSignedSingleBasic"
+
+          vars_to_write = {
+              "SIGNED_SPEC": spec_file,
+              "SIGNED_PROJECT": proj_name,
+              "SIGNED_TEAM_ID": main_prof["team_id"],
+              "SIGNED_CERT_KIND": cert_kind,
+              "SIGNED_APP_BUNDLE_ID": app_bundle_id,
+              "SIGNED_WIDGET_BUNDLE_ID": widget_bundle_id,
+              "SIGNED_APP_GROUP": app_group,
+              "SIGNED_MAIN_PROFILE": main_prof["name"],
+              "SIGNED_WIDGET_PROFILE": widget_profile_name,
+          }
+          with open(env_out, "w", encoding="utf-8") as ef:
+              for k, v in vars_to_write.items():
+                  ef.write(f"{k}={shlex.quote(str(v))}\n")
+          print(f"Configured signed build: project={proj_name}, bundle={app_bundle_id}, method={method}")
+          PY
+
+          # shellcheck disable=SC1090
+          source "$ENV_VARS_FILE"
+          xcodegen generate --spec "$SIGNED_SPEC"
+
+          xcodebuild archive \
+            -project "native/ios-app/${SIGNED_PROJECT}.xcodeproj" \
+            -scheme Poki \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/Poki.xcarchive" \
+            -skipMacroValidation \
+            -skipPackagePluginValidation \
+            ARCHS=arm64 \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD" \
+            DEVELOPMENT_TEAM="$SIGNED_TEAM_ID" \
+            CODE_SIGN_IDENTITY="$SIGNED_CERT_KIND" \
+            POKI_BUNDLE_ID="$SIGNED_APP_BUNDLE_ID" \
+            POKI_WIDGET_BUNDLE_ID="$SIGNED_WIDGET_BUNDLE_ID" \
+            POKI_APP_GROUP="$SIGNED_APP_GROUP" \
+            POKI_MAIN_PROFILE="$SIGNED_MAIN_PROFILE" \
+            POKI_WIDGET_PROFILE="$SIGNED_WIDGET_PROFILE" \
+            POKI_OTA_REPO="$OTA_REPO" \
+            POKI_OTA_BRANCH="${OTA_BRANCH:-main}" \
+            POKI_SIRI_TOOLS_FLAG="${POKI_SIRI_TOOLS_FLAG:-}" \
+            2>&1 | tee build/xcodebuild-signed.log | grep --line-buffered -E "error:|ARCHIVE (SUCCEEDED|FAILED)|\*\* |^=== BUILD TARGET|^PhaseScriptExecution |^SwiftDriver |^Ld "
+
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Poki.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.auto.plist" \
+            -exportPath "$RUNNER_TEMP/export"
+
+          FOUND_IPA="$(ls "$RUNNER_TEMP"/export/*.ipa | head -1)"
+          cp "$FOUND_IPA" "out/Poki-Saudi-${VERSION}-signed.ipa"
+          echo "signed_bundle_id=$SIGNED_APP_BUNDLE_ID" >> "$GITHUB_OUTPUT"
+          echo "has_signed=true" >> "$GITHUB_OUTPUT"
+          ls -lh "out/Poki-Saudi-${VERSION}-signed.ipa"
+
+      - name: Clean up temporary signing keychain & profiles
+        if: always()
+        shell: bash
+        run: |
+          security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/build_certificate.p12" "$RUNNER_TEMP/build_profile.mobileprovision" "$RUNNER_TEMP/widget_profile.mobileprovision" "$RUNNER_TEMP/signing_vars.sh"
+
+      - name: Upload Build Logs on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Poki-Build-Diagnostic-Logs
+          path: build/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Generate SHA-256 Checksums & OTA Manifests (AltStore / SideStore / Feather / Apple OTA)
+        shell: bash
+        env:
+          REPO: ${{ github.repository }}
+          HAS_SIGNED: ${{ steps.signed.outputs.has_signed }}
+          BUNDLE_ID: ${{ steps.signed.outputs.signed_bundle_id }}
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d ' \r\n' < native/ios-app/VERSION)"
+          BUILD="${GITHUB_RUN_NUMBER:-1}"
+          TAG="app-${VERSION}-beta.${BUILD}"
+
+          (cd out && shasum -a 256 *.ipa | tee SHA256SUMS SHA256SUMS.txt)
+
+          python3 - "$REPO" "$VERSION" "$BUILD" "$TAG" "${HAS_SIGNED:-false}" "${BUNDLE_ID:-nz.zheha.poki}" <<'PY'
+          import datetime, hashlib, json, os, plistlib, sys
+
+          repo, version, build, tag, has_signed_str, bundle_id = sys.argv[1:7]
+          has_signed = (has_signed_str.lower() == "true")
+
+          signed_name = f"Poki-Saudi-{version}-signed.ipa"
+          unsigned_name = f"Poki-Saudi-{version}-unsigned.ipa"
+          primary_ipa = signed_name if (has_signed and os.path.exists(os.path.join("out", signed_name))) else unsigned_name
+          ipa_path = os.path.join("out", primary_ipa)
+          ipa_size = os.path.getsize(ipa_path)
+          ipa_sha256 = hashlib.sha256(open(ipa_path, "rb").read()).hexdigest()
+          download_url = f"https://github.com/{repo}/releases/download/{tag}/{primary_ipa}"
+          icon_url = f"https://raw.githubusercontent.com/{repo}/main/docs/images/poki-app-icon.png"
+          now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+          altstore_feed = {
+              "name": "بوكي — النسخة السعودية",
+              "identifier": f"ota.{bundle_id}.source",
+              "subtitle": "تحديثات هوائية تلقائية لتطبيق بوكي بدون حذف النسخة",
+              "description": "مستودع الترقية الهوائية التلقائية لتطبيق بوكي بالعامية السعودية مع ربط Antigravity وChatGPT وClaude.",
+              "iconURL": icon_url,
+              "apps": [
+                  {
+                      "name": "Poki",
+                      "bundleIdentifier": bundle_id,
+                      "developerName": repo.split("/")[0],
+                      "subtitle": "مساعدك الذكي بالعامية السعودية",
+                      "localizedDescription": "تطبيق بوكي بالعامية السعودية مع التحديث الحي الفوري وربط جمناي عبر Antigravity.",
+                      "iconURL": icon_url,
+                      "tintColor": "#0B0C0E",
+                      "versions": [
+                          {
+                              "version": version,
+                              "buildVersion": str(build),
+                              "date": now_iso,
+                              "localizedDescription": f"تحديث هوائي تلقائي للإصدار {version} (بناء {build})",
+                              "downloadURL": download_url,
+                              "size": ipa_size,
+                              "sha256": ipa_sha256,
+                              "minOSVersion": "18.0"
+                          }
+                      ]
+                  }
+              ],
+              "news": []
+          }
+          with open("out/altstore-source.json", "w", encoding="utf-8") as f:
+              json.dump(altstore_feed, f, ensure_ascii=False, indent=2)
+
+          if has_signed and os.path.exists(os.path.join("out", signed_name)):
+              manifest = {
+                  "items": [
+                      {
+                          "assets": [
+                              {"kind": "software-package", "url": download_url},
+                              {"kind": "display-image", "url": icon_url},
+                              {"kind": "full-size-image", "url": icon_url},
+                          ],
+                          "metadata": {
+                              "bundle-identifier": bundle_id,
+                              "bundle-version": version,
+                              "kind": "software",
+                              "title": "Poki"
+                          }
+                      }
+                  ]
+              }
+              with open("out/manifest.plist", "wb") as mf:
+                  plistlib.dump(manifest, mf)
+          PY
+
+      - name: Upload Poki IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Poki-Saudi-IPA
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish Automatic OTA Release & Rolling Feed on GitHub Releases
+        if: ${{ inputs.publish_release != false }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d ' \r\n' < native/ios-app/VERSION)"
+          BUILD="${GITHUB_RUN_NUMBER:-1}"
+          TAG="app-${VERSION}-beta.${BUILD}"
+
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          cat > "$NOTES_FILE" <<EOF
+          ## تحديث بوكي الهوائي التلقائي — الإصدار ${VERSION} (بناء ${BUILD})
+          - **ترقية مباشرة فوق النسخة الحالية بدون حذف التطبيق أو ضياع المحادثات والحسابات المربوطة.**
+          - **رابط مستودع التحديث التلقائي الدائم (SideStore / AltStore / Feather / ESign):**
+            \`https://github.com/${REPO}/releases/download/ota-latest/altstore-source.json\`
+          - **التحديث الحي بدون IPA:** عدّل ملف \`ota-config.json\` في المستودع لتحديث النصوص والنماذج والاختصارات فوراً بدون انتظار بناء جديد.
+          EOF
+
+          ASSETS=(out/*.ipa out/Poki-signing.zip out/SHA256SUMS out/SHA256SUMS.txt out/altstore-source.json)
+          if [ -f out/manifest.plist ]; then
+            ASSETS+=(out/manifest.plist)
+          fi
+
+          set +e
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber --repo "$REPO"
+            REL_STATUS=$?
+          else
+            gh release create "$TAG" "${ASSETS[@]}" \
+              --repo "$REPO" \
+              --target "$GITHUB_SHA" \
+              --title "Poki Saudi ${VERSION} (${BUILD})" \
+              --notes-file "$NOTES_FILE" \
+              --prerelease
+            REL_STATUS=$?
+          fi
+
+          if [ "$REL_STATUS" -ne 0 ]; then
+            echo "::warning::تعذّر إنشاء GitHub Release تلقائياً (ملف Poki-Saudi-IPA جاهز للتحميل من قسم Artifacts أعلاه). لتفعيل النشر الهوائي التلقائي مستقبلاً، افتح Settings > Actions > General > Workflow permissions واختر Read and write permissions."
+            {
+              echo "## ✅ تم بناء ملف الـ IPA بنجاح!"
+              echo "- يمكنك تنزيل حزمة **Poki-Saudi-IPA** مباشرة من قسم **Artifacts** في هذه الصفحة."
+              echo "- **ملاحظة لتفعيل النشر التلقائي في Releases:** افتح إعدادات المستودع \`Settings > Actions > General > Workflow permissions\` واختر **Read and write permissions**."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          FEED_ASSETS=(out/altstore-source.json out/SHA256SUMS.txt)
+          if [ -f out/manifest.plist ]; then
+            FEED_ASSETS+=(out/manifest.plist)
+          fi
+          if gh release view "ota-latest" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "ota-latest" "${FEED_ASSETS[@]}" --clobber --repo "$REPO" || true
+          else
+            gh release create "ota-latest" "${FEED_ASSETS[@]}" \
+              --repo "$REPO" \
+              --target "$GITHUB_SHA" \
+              --title "Poki Live OTA Feed" \
+              --notes "روابط الترقية الهوائية الثابتة لتطبيق بوكي" \
+              --prerelease || true
+          fi
+          set -e
+
+          {
+            echo "## ✅ اكتمل بناء ونشر بوكي ${VERSION} (بناء ${BUILD}) بنجاح!"
+            echo "- حزمة **Poki-Saudi-IPA** متاحة في **Artifacts** وفي **GitHub Releases** (\`$TAG\`)."
+            echo "- رابط مستودع الترقية الهوائية الدائم: \`https://github.com/${REPO}/releases/download/ota-latest/altstore-source.json\`"
+          } >> "$GITHUB_STEP_SUMMARY"
