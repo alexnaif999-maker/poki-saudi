@@ -78,10 +78,15 @@ struct ChatView: View {
 
     private var sampleScene: String? { UserDefaults.standard.string(forKey: "pokiChat") }
 
+    private var hasVoiceInCurrentChat: Bool {
+        let belongsHere = voice.boundChatSessionID == nil || voice.boundChatSessionID == chat.sessionID
+        return belongsHere && (voice.isOn || !voice.lines.isEmpty)
+    }
+
     /// No message of yours yet: the page is the bear and what you could ask, not a transcript.
     private var isGreeting: Bool {
         if Self.containsSearchEntry(chat.entries, id: searchJump?.entryID ?? revealedSearchEntryID) { return false }
-        guard !chat.running, !voice.isOn, voice.lines.isEmpty else { return false }
+        guard !chat.running, !hasVoiceInCurrentChat else { return false }
         return !chat.entries.contains(where: Self.isContent)
     }
 
@@ -177,7 +182,9 @@ struct ChatView: View {
                     if let hint = currentSetupHint {
                         SetupHintLine(hint: hint, openSetupStep: openSetupStep, openSetup: openSetup, openModel: openModel)
                     }
-                    LiveVoiceTranscript(voice: voice)
+                    if hasVoiceInCurrentChat {
+                        LiveVoiceTranscript(voice: voice)
+                    }
                 }
             }
             // The home page stays in the tree while the conversation is in front, neither seen nor
@@ -201,7 +208,10 @@ struct ChatView: View {
         .topBar {
             if !bare {
                 ChatTopBar(status: status, home: home, busy: busy, openThreads: openThreads,
-                           newConversation: { if home { restarts += 1 } else { chat.newConversation() } },
+                           newConversation: {
+                               voice.resetForConversationSwitch()
+                               if home { restarts += 1 } else { chat.newConversation() }
+                           },
                            openDetails: tapPoki, openModel: openModel, openCustomization: nil)
                     .logStartupAppearance(.topBar)
             }

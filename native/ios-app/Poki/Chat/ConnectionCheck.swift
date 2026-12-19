@@ -56,9 +56,18 @@ enum ConnectionCheck {
     @MainActor
     static func run(_ provider: ModelProvider, key: String, customURL: String = "", modelID: String = "",
                     customAPI: CustomAPIStyle = .chatCompletions, customReasoning: Bool? = nil) async -> Result {
-        let id = provider == .custom ? modelID.trimmingCharacters(in: .whitespaces) : ModelKeys.model(for: provider)
+        let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let forceGeminiAPIKey = provider == .gemini && !trimmedKey.hasPrefix("{")
+        let id: String = if provider == .custom {
+            modelID.trimmingCharacters(in: .whitespaces)
+        } else if forceGeminiAPIKey {
+            ModelProvider.normalizeGeminiModelID(ModelKeys.model(for: provider), usesOAuth: false)
+        } else {
+            ModelKeys.model(for: provider)
+        }
         guard let model = provider.piModel(id, customURL: provider == .custom ? customURL : nil,
-                                           customAPI: customAPI.resolved(found: nil), customReasoning: customReasoning) else {
+                                           customAPI: customAPI.resolved(found: nil), customReasoning: customReasoning,
+                                           forceAPIKey: forceGeminiAPIKey) else {
             return .failed(status: nil, reason: nil)
         }
         let key = key.trimmingCharacters(in: .whitespacesAndNewlines)

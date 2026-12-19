@@ -196,7 +196,7 @@ extension Computer {
         // it (gym: a 0.85 s drag given 1 s near the end of a scroll came back unconfirmed).
         let timeout = max(expected + 1.5, min(expected + 5, until - now() - 0.2))
         do {
-            var shaped = humanize.enabled
+            var shaped = humanize.enabled && !config.turboMode()
             if shaped {
                 let finger = humanize.drag(from: (path.0, path.1), to: (path.2, path.3), seconds: seconds, hold: hold, rest: rest)
                 do {
@@ -238,7 +238,7 @@ extension Computer {
             return try await gesture(path, seconds: seconds, rest: rest, until: until)
         }
         var path = path, seconds = seconds, rest = rest
-        if humanize.enabled, allowFlickFallback {
+        if humanize.enabled, !config.turboMode(), allowFlickFallback {
             path = (path.0 + humanize.uniform(-2, 2), path.1 + humanize.uniform(-2, 2), path.2 + humanize.uniform(-2, 2), path.3 + humanize.uniform(-2, 2))
             seconds *= humanize.uniform(0.92, 1.08)
             rest *= humanize.uniform(0.92, 1.08)
@@ -349,7 +349,7 @@ extension Computer {
     /// `fastTap` is used only by Fast Voice `stream_continue` same-screen bursts to avoid the extra
     /// humanized dwell while leaving standard mode untouched.
     func tap(_ p: (x: Double, y: Double), within frame: Rect? = nil, skipStillWait: Bool = false, fastTap: Bool = false) async throws {
-        if !skipStillWait {
+        if !skipStillWait && !config.turboMode() {
             await holdUntilStill()
         }
         if fastTap || config.turboMode() || !humanize.enabled {
@@ -447,7 +447,7 @@ extension Computer {
             // Keys go to the focused field; a tap takes a moment to focus one (seen on the phone:
             // text typed right after the tap went nowhere). Wait for a field to be focused, up to
             // 2 s, then type anyway and say when none was.
-            let focusWait = min(config.turboMode() ? 0.65 : 2.0, max(0.15, until - now() - 1))
+            let focusWait = min(config.turboMode() ? 0.35 : 2.0, max(0.12, until - now() - 1))
             var focused = await waitForFocus(seconds: focusWait, target: target)
             if !focused, clearedFromValue != nil, let ref = action["ref"] {
                 try await Runner.$afterInput.withValue(nil) {
@@ -469,7 +469,7 @@ extension Computer {
             }
             if fastVoiceDirect { return ("type", "type (\(via))") }
             // What the field holds now, so the model sees at once whether the text arrived whole.
-            let reads = await fieldValue(target: target, holding: text, timeout: min(config.turboMode() ? 0.65 : 1.5, max(0.2, until - now() - 0.2)), recordTree: true)
+            let reads = await fieldValue(target: target, holding: text, timeout: min(config.turboMode() ? 0.35 : 1.5, max(0.15, until - now() - 0.2)), recordTree: true)
             let readBack = reads.map { hidden ? "; the field now holds \($0.count) characters" : "; the field now reads \"\($0.count > 200 ? String($0.prefix(190)) + "…" : $0)\"" }
                 ?? "; the field could not be read back (no focused field answered in time), so check the elements or the picture"
             if let ref = action["ref"]?.int { typedInto = (ref, text) }
@@ -518,9 +518,9 @@ extension Computer {
             let path = try swipePath(try area(target, screen), direction, distance)
             let turbo = config.turboMode()
             if distance == "scroll" {
-                try await scrollDrag(path, seconds: turbo ? 0.24 : 0.4, rest: turbo ? 0.14 : 0.25, until: until, allowFlickFallback: false)
+                try await scrollDrag(path, seconds: turbo ? 0.14 : 0.4, rest: turbo ? 0.06 : 0.25, until: until, allowFlickFallback: false)
             } else {
-                try await gesture(path, seconds: turbo ? 0.16 : 0.25, until: until)
+                try await gesture(path, seconds: turbo ? 0.095 : 0.25, until: until)
             }
             return ("swipe", "swipe \(direction) from [\(Int(path.0)), \(Int(path.1))] to [\(Int(path.2)), \(Int(path.3))]")
         case .scrollTo:

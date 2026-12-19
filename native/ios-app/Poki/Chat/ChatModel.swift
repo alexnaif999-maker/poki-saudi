@@ -495,6 +495,9 @@ final class ChatModel {
 
     func newConversation() {
         userChoseConversation = true
+        if requester == nil && !isSample {
+            app.voice.resetForConversationSwitch()
+        }
         stop()
         if isDemo { entries = [ChatEntry(.time(Date()))] + greeting.dropFirst(); return }
         loop = nil
@@ -537,6 +540,9 @@ final class ChatModel {
     /// screen as context only from the next message on (pi's messages are not kept on disk).
     func restore(_ session: SavedSession) {
         guard session.kind == .poki, !running else { return }
+        if requester == nil && !isSample && session.id != sessionID {
+            app.voice.resetForConversationSwitch()
+        }
         applyRestoredSession(session)
     }
 

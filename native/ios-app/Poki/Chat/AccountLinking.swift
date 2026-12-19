@@ -124,15 +124,34 @@ enum GeminiOAuthBackend: String, Codable, CaseIterable, Identifiable, Sendable {
 
 enum GeminiAccount {
     static let keychainAccount = "oauth-account.gemini"
-    static let primaryAntigravityEndpoint = "https://daily-cloudcode-pa.googleapis.com"
+    static let primaryAntigravityEndpoint = "https://cloudcode-pa.googleapis.com"
+    static let sandboxAntigravityEndpoint = "https://daily-cloudcode-pa.sandbox.googleapis.com"
+    static let autopushAntigravityEndpoint = "https://autopush-cloudcode-pa.sandbox.googleapis.com"
     static let fallbackAntigravityEndpoint = "https://cloudcode-pa.googleapis.com"
+    static let antigravityEndpoints: [String] = [
+        "https://cloudcode-pa.googleapis.com",
+        "https://daily-cloudcode-pa.sandbox.googleapis.com",
+        "https://autopush-cloudcode-pa.sandbox.googleapis.com",
+    ]
     static let defaultFallbackProjectID = "rising-fact-p41fc"
     private static let antigravityUserAgent = "antigravity/1.21.9 darwin/arm64"
     private static let geminiCliUserAgent = "google-cloud-sdk vscode_cloudshelleditor/0.1"
     private static let backendEnvKey = "poki_gemini_oauth_backend"
-    private static let discoveredModelsKey = "antigravity.discoveredModels.v2"
-    private static let baseURLDefaultsKey = "antigravity.resolvedBaseURL.v2"
+    private static let discoveredModelsKey = "antigravity.discoveredModels.v3"
+    private static let baseURLDefaultsKey = "antigravity.resolvedBaseURL.v3"
+    private static let preferOAuthDefaultsKey = "gemini.preferOAuth.v1"
     @MainActor private static var renewal: (service: String, stored: String, task: Task<OAuthCredentials?, Never>)?
+
+    static func prefersOAuth(storage: PokiStorage = .live) -> Bool {
+        if let explicit = storage.defaults.object(forKey: preferOAuthDefaultsKey) as? Bool {
+            return explicit
+        }
+        return isSignedIn(storage: storage)
+    }
+
+    static func setPreferOAuth(_ prefer: Bool, storage: PokiStorage = .live) {
+        storage.defaults.set(prefer, forKey: preferOAuthDefaultsKey)
+    }
 
     struct DiscoveredModelRecord: Codable, Sendable, Equatable {
         var id: String
@@ -176,14 +195,14 @@ enum GeminiAccount {
         guard activeBackend == .antigravity else { return fallbackAntigravityEndpoint }
         if let saved = storage.defaults.string(forKey: baseURLDefaultsKey),
            saved.hasPrefix("https://"),
-           !saved.contains(".sandbox.googleapis.com") {
+           saved != "https://daily-cloudcode-pa.googleapis.com" {
             return saved
         }
         return primaryAntigravityEndpoint
     }
 
     static func setResolvedBaseURL(_ url: String, storage: PokiStorage = .live) {
-        guard url.hasPrefix("https://"), !url.contains(".sandbox.googleapis.com") else { return }
+        guard url.hasPrefix("https://"), url != "https://daily-cloudcode-pa.googleapis.com" else { return }
         storage.defaults.set(url, forKey: baseURLDefaultsKey)
     }
 
@@ -192,10 +211,35 @@ enum GeminiAccount {
         if lower.contains("thinking") { return true }
         if lower.hasPrefix("claude-") || lower.contains("/claude-") { return false }
         if lower.hasPrefix("gpt-oss") || lower.contains("gpt-oss") { return false }
-        if lower.contains("gemini-2.5") || lower.contains("gemini-3") || lower.contains("gemini-4") {
+        if lower.contains("gemini-2.5") || lower.contains("gemini-3") {
             return true
         }
         return false
+    }
+
+    static func thinkingLevelMap(for id: String) -> ThinkingLevelMap? {
+        let lower = id.lowercased()
+        guard lower.contains("gemini-3") else { return nil }
+        if lower.contains("pro") {
+            return [
+                .off: nil,
+                .minimal: nil,
+                .low: "low",
+                .medium: "medium",
+                .high: "high",
+                .xhigh: nil,
+                .max: nil,
+            ]
+        }
+        return [
+            .off: nil,
+            .minimal: "minimal",
+            .low: "low",
+            .medium: "medium",
+            .high: "high",
+            .xhigh: nil,
+            .max: nil,
+        ]
     }
 
     static func modelMaxTokens(_ id: String) -> Int {
@@ -221,12 +265,11 @@ enum GeminiAccount {
         let active = records.filter { !$0.isExhausted }
         let pool = active.isEmpty ? records : active
         let priority = [
-            "gemini-3-flash",
-            "gemini-3.8-flash",
-            "claude-sonnet-4-6",
             "gemini-2.5-flash",
-            "gemini-3.1-pro",
+            "gemini-3-flash",
             "gemini-2.5-pro",
+            "claude-sonnet-4-6",
+            "gemini-3.1-pro",
             "claude-opus-4-6-thinking",
             "gpt-oss-120b-medium"
         ]
@@ -268,11 +311,11 @@ enum GeminiAccount {
         let exhaustedPenalty = record.isExhausted ? 1 : 0
         let lower = record.id.lowercased()
         let rank: Int
-        if lower.contains("gemini-3-flash") || lower.contains("gemini-3.8-flash") { rank = 0 }
-        else if lower.contains("claude-sonnet-4-6") || lower.contains("claude-sonnet") { rank = 1 }
-        else if lower.contains("gemini-2.5-flash") { rank = 2 }
-        else if lower.contains("gemini-3.1-pro") || lower.contains("gemini-3-pro") { rank = 3 }
-        else if lower.contains("gemini-2.5-pro") { rank = 4 }
+        if lower.contains("gemini-2.5-flash") { rank = 0 }
+        else if lower.contains("gemini-3-flash") { rank = 1 }
+        else if lower.contains("gemini-2.5-pro") { rank = 2 }
+        else if lower.contains("claude-sonnet-4-6") || lower.contains("claude-sonnet") { rank = 3 }
+        else if lower.contains("gemini-3.1-pro") || lower.contains("gemini-3-pro") { rank = 4 }
         else if lower.contains("claude-opus") { rank = 5 }
         else if lower.contains("gpt-oss") { rank = 6 }
         else { rank = 7 }
@@ -304,7 +347,7 @@ enum GeminiAccount {
     ) async -> (credentials: OAuthCredentials, records: [DiscoveredModelRecord], baseURL: String) {
         var updated = initial
         let endpoints = backend == .antigravity
-            ? [primaryAntigravityEndpoint, fallbackAntigravityEndpoint]
+            ? antigravityEndpoints
             : [fallbackAntigravityEndpoint]
         let ua = backend == .antigravity ? antigravityUserAgent : geminiCliUserAgent
         let ideType = backend == .antigravity ? "ANTIGRAVITY" : "IDE_UNSPECIFIED"
@@ -518,6 +561,7 @@ enum GeminiAccount {
         try Keychain.remove(keychainAccount, service: service)
         storage.defaults.removeObject(forKey: discoveredModelsKey)
         storage.defaults.removeObject(forKey: baseURLDefaultsKey)
+        storage.defaults.set(false, forKey: preferOAuthDefaultsKey)
         ModelKeys.saved += 1
     }
 
@@ -1035,7 +1079,7 @@ struct GeminiSignInView: View {
             defer { working = false }
             do {
                 _ = try await GeminiAccount.refreshAvailableModels(storage: .live)
-                ModelKeys.remove(.gemini)
+                GeminiAccount.setPreferOAuth(true)
                 let choices = ModelCatalog.available(.gemini)
                 if let first = choices.first {
                     ModelKeys.choose(.gemini, model: first.id, in: .live)
@@ -1114,7 +1158,7 @@ struct GeminiSignInView: View {
                 OAuthWebPresenter.shared.dismissIfNeeded()
                 self.progressMessage = "جاري تفعيل اشتراكك وجلب النماذج المتاحة…"
                 // Remove any stale manual API key so OAuth takes immediate priority
-                ModelKeys.remove(.gemini)
+                GeminiAccount.setPreferOAuth(true)
                 let provisioned = await GeminiAccount.provisionAndDiscover(rawCredentials, backend: backend, storage: .live)
                 try GeminiAccount.save(provisioned.credentials, backend: backend)
                 if !manualInput.isEmpty {

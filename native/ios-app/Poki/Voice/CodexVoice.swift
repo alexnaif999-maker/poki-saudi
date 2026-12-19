@@ -117,7 +117,7 @@ final class CodexVoice: SubscriptionVoice {
         guard let thread, let active else { throw Failure.ended }
         let answerKey = "sdp:\(thread)"
         let instructions = sessionInstructions ?? VoiceDirect.codexFrontendInstructions
-        let voice = VoiceCatalog.voice(for: .chatgpt, in: storage)
+        let voice = VoiceCatalog.modelMatchedChatGPTVoice(in: storage)
         AppLog.shared.add("voice", "Codex realtime starting: prompt \(instructions.count) chars, voice \(voice.rawValue), startup context off, client-managed handoffs on")
         try await request("thread/realtime/start", [
             "threadId": thread, "model": Self.model, "version": "v3", "outputModality": "audio",

@@ -46,7 +46,7 @@ final class PiLoop {
         static let turbo = RequestOptions(
             thinkingLevel: .off,
             maxToolResultImages: 1,
-            googleMediaResolution: .low,
+            googleMediaResolution: nil,
             includeThoughts: false,
             usesModelDefaultThinking: false
         )
@@ -56,8 +56,11 @@ final class PiLoop {
                 return .off
             }
             let lower = model.id.lowercased()
-            // Models that strictly require thinking tokens (e.g. *-thinking or Gemini Pro) use .minimal when .off is requested
+            // Gemini 3 models reject `thinkingBudget: 0` with HTTP 400 and require thinkingLevel (.minimal for Flash, .low for Pro).
             if !usesModelDefaultThinking, thinkingLevel == .off {
+                if lower.contains("gemini-3") {
+                    return lower.contains("pro") ? .low : .minimal
+                }
                 if lower.contains("thinking") || lower.contains("-pro") {
                     return .minimal
                 }

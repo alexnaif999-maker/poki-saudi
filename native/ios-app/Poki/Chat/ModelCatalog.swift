@@ -13,7 +13,7 @@ enum ModelCatalog {
         case .openai, .chatgpt: ["gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol"]
         case .copilot: Set(provider.models(in: storage).map(\.id))
         case .deepseek: ["deepseek-flash"]
-        case .gemini: Set(provider.models(in: storage).map(\.id)).union(["gemini-3-flash", "claude-sonnet-4-6", "gemini-2.5-flash", "gemini-2.5-pro", "claude-opus-4-6-thinking", "gpt-oss-120b-medium", "gemini-3.8-flash"])
+        case .gemini: Set(provider.models(in: storage).map(\.id)).union(["gemini-2.5-flash", "gemini-3-flash", "gemini-3-flash-preview", "gemini-2.5-pro", "gemini-2.5-flash-lite", "claude-sonnet-4-6", "claude-opus-4-6-thinking", "gpt-oss-120b-medium"])
         case .openrouter: ["google/gemini-2.5-flash", "anthropic/claude-sonnet-4.6", "openai/gpt-4.1-mini", "deepseek/deepseek-chat-v3-0324", "anthropic/claude-sonnet-5.5", "google/gemini-3.8-flash"]
         case .custom: Set(provider.models(in: storage).map(\.id))
         }
@@ -65,7 +65,7 @@ enum ModelCatalog {
         if let saved = storage.defaults.stringArray(forKey: "models.introduced.\(provider.rawValue)") { return Set(saved) }
         switch provider {
         case .openai, .chatgpt: return ["gpt-6.1-terra"]
-        case .gemini: return ["gemini-3.8-flash"]
+        case .gemini: return ["gemini-2.5-flash"]
         default: return defaults(provider, storage: storage)
         }
     }

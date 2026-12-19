@@ -135,6 +135,20 @@ enum VoiceCatalog {
         resolve(storage.defaults.string(forKey: route.storageKey), for: route)
     }
 
+    /// Automatically matches ChatGPT's real native voice to the currently selected ChatGPT model
+    /// (e.g. Sol -> .sol, Astra -> .cove, Terra -> .spruce) when no explicit voice override was saved.
+    static func modelMatchedChatGPTVoice(in storage: PokiStorage = .live) -> LiveVoiceOption {
+        if let explicit = storage.defaults.string(forKey: LiveVoiceRoute.chatgpt.storageKey),
+           !explicit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return resolve(explicit, for: .chatgpt)
+        }
+        let selectedModel = ModelKeys.selectedModel(in: storage).lowercased()
+        if selectedModel.contains("sol") { return .sol }
+        if selectedModel.contains("terra") { return .spruce }
+        if selectedModel.contains("astra") { return .cove }
+        return LiveVoiceRoute.chatgpt.defaultVoice
+    }
+
     static func setVoice(_ option: LiveVoiceOption, for route: LiveVoiceRoute, in storage: PokiStorage = .live) {
         let resolved = resolve(option.rawValue, for: route)
         storage.defaults.set(resolved.rawValue, forKey: route.storageKey)

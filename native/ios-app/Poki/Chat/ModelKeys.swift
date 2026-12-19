@@ -80,7 +80,7 @@ enum ModelProvider: String, CaseIterable, Identifiable, Sendable {
         case .copilot:
             return CopilotAccount.isSignedIn(storage: storage) && !ModelKeys.hasKey(.copilot, storage: storage)
         case .gemini:
-            return GeminiAccount.isSignedIn(storage: storage) && !ModelKeys.hasKey(.gemini, storage: storage)
+            return GeminiAccount.isSignedIn(storage: storage) && (GeminiAccount.prefersOAuth(storage: storage) || !ModelKeys.hasKey(.gemini, storage: storage))
         case .anthropic:
             return ClaudeAccount.isSignedIn(storage: storage) && !ModelKeys.hasKey(.anthropic, storage: storage)
         default:
@@ -109,8 +109,17 @@ enum ModelProvider: String, CaseIterable, Identifiable, Sendable {
         guard !remote.isEmpty else { return base }
         var seen = Set(base.map(\.id))
         var merged = base
-        for item in remote where seen.insert(item.id).inserted {
-            merged.append(ChatModelChoice(id: item.id, name: item.name.isEmpty ? item.id : item.name))
+        let geminiOAuth = self == .gemini && usesAccountSignIn(in: storage)
+        for item in remote {
+            let lower = item.id.lowercased()
+            if self == .gemini {
+                if lower.contains("3.8-flash") || lower.contains("4-argon") { continue }
+                if !geminiOAuth && !lower.hasPrefix("gemini-") { continue }
+                if !geminiOAuth && lower == "gemini-3-flash" { continue }
+            }
+            if seen.insert(item.id).inserted {
+                merged.append(ChatModelChoice(id: item.id, name: item.name.isEmpty ? item.id : item.name))
+            }
         }
         return merged
     }
@@ -154,13 +163,15 @@ enum ModelProvider: String, CaseIterable, Identifiable, Sendable {
         ]
         case .gemini: {
             if usesAccountSignIn(in: storage) {
-                let discovered = GeminiAccount.discoveredModels(storage: storage)
+                let discovered = GeminiAccount.discoveredModels(storage: storage).filter {
+                    !$0.id.lowercased().contains("3.8-flash") && !$0.id.lowercased().contains("4-argon")
+                }
                 if !discovered.isEmpty { return discovered }
                 return [
-                    ChatModelChoice(id: "gemini-3-flash", name: "Gemini 3 Flash"),
-                    ChatModelChoice(id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6"),
                     ChatModelChoice(id: "gemini-2.5-flash", name: "Gemini 2.5 Flash"),
+                    ChatModelChoice(id: "gemini-3-flash", name: "Gemini 3 Flash"),
                     ChatModelChoice(id: "gemini-2.5-pro", name: "Gemini 2.5 Pro"),
+                    ChatModelChoice(id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6"),
                     ChatModelChoice(id: "claude-opus-4-6-thinking", name: "Claude Opus 4.6 Thinking"),
                     ChatModelChoice(id: "gpt-oss-120b-medium", name: "GPT-OSS 120B"),
                 ]
@@ -169,8 +180,7 @@ enum ModelProvider: String, CaseIterable, Identifiable, Sendable {
                 ChatModelChoice(id: "gemini-2.5-flash", name: "Gemini 2.5 Flash"),
                 ChatModelChoice(id: "gemini-2.5-pro", name: "Gemini 2.5 Pro"),
                 ChatModelChoice(id: "gemini-3-flash-preview", name: "Gemini 3 Flash"),
-                ChatModelChoice(id: "gemini-3.1-pro-preview", name: "Gemini 3.1 Pro"),
-                ChatModelChoice(id: "gemini-3.8-flash", name: "Gemini 3.8 Flash"),
+                ChatModelChoice(id: "gemini-2.5-flash-lite", name: "Gemini 2.5 Flash Lite"),
             ]
         }()
         case .openrouter: [
@@ -282,30 +292,81 @@ enum ModelProvider: String, CaseIterable, Identifiable, Sendable {
     /// `CustomProviders.choiceID`) and the model goes to the provider's first address in its API. With
     /// `customURL`, an address not saved yet (the connection test on the editing page), `id` is the bare
     /// model id and `customAPI` and `customReasoning` are the page's choices.
+    static func normalizeGeminiModelID(_ rawID: String, usesOAuth: Bool, storage: PokiStorage = .live) -> String {
+        let trimmed = rawID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = trimmed.lowercased()
+        if trimmed.isEmpty || lower.contains("gemini-3.8") || lower.contains("gemini-4-") {
+            if usesOAuth, let preferred = GeminiAccount.discoveredModels(storage: storage).first?.id {
+                return preferred
+            }
+            return "gemini-2.5-flash"
+        }
+        if usesOAuth {
+            if lower == "gemini-3-flash-preview" { return "gemini-3-flash" }
+            if lower == "gemini-3.1-pro-preview" { return "gemini-3.1-pro" }
+            return trimmed
+        } else {
+            // Direct Google AI Studio API keys (`generativelanguage.googleapis.com/v1beta`)
+            if lower == "gemini-3-flash" { return "gemini-3-flash-preview" }
+            if lower == "gemini-3.1-pro" || lower == "gemini-3-pro" { return "gemini-2.5-pro" }
+            if lower.hasPrefix("claude-") || lower.hasPrefix("gpt-") { return "gemini-2.5-flash" }
+            return trimmed
+        }
+    }
+
     func piModel(_ id: String, customURL: String? = nil, customAPI: CustomAPIStyle = .chatCompletions, customReasoning: Bool? = nil,
                  codexService: String? = nil, codexHome: URL? = nil,
-                 storage: PokiStorage? = nil) -> Model? {
+                 storage: PokiStorage? = nil,
+                 forceAPIKey: Bool = false) -> Model? {
         let resolvedStorage = storage ?? .live
         let resolvedCodexService = codexService ?? storage?.codexService ?? CodexAccount.defaultService
         let resolvedCodexHome = codexHome ?? storage?.codexHome ?? CodexAccount.home
-        if self == .gemini && GeminiAccount.isSignedIn(storage: resolvedStorage) && !ModelKeys.hasKey(.gemini, storage: resolvedStorage) {
+        if self == .gemini && !forceAPIKey && usesAccountSignIn(in: resolvedStorage) {
+            let normalizedID = Self.normalizeGeminiModelID(id, usesOAuth: true, storage: resolvedStorage)
             let oauthProvider = GeminiAccount.oauthProviderID(storage: resolvedStorage)
-            let isAntigravity = oauthProvider == "google-antigravity"
-            let base = Self.knownModel(provider: "google", id: id)
-            let endpoint = isAntigravity ? GeminiAccount.resolvedBaseURL(storage: resolvedStorage) : GeminiAccount.fallbackAntigravityEndpoint
-            let supportsThinking = GeminiAccount.modelSupportsThinking(id)
+            let base = Self.knownModel(provider: "google", id: normalizedID)
+                ?? Self.knownModel(provider: "google", id: "\(normalizedID)-preview")
+            let supportsThinking = GeminiAccount.modelSupportsThinking(normalizedID)
+            let levelMap = supportsThinking
+                ? (GeminiAccount.thinkingLevelMap(for: normalizedID) ?? base?.thinkingLevelMap)
+                : nil
+            // Empty baseUrl enables PiSwiftAI's built-in multi-endpoint failover across
+            // daily-cloudcode-pa.sandbox.googleapis.com, autopush-cloudcode-pa.sandbox.googleapis.com, and cloudcode-pa.googleapis.com!
             return Model(
-                id: id,
-                name: base?.name ?? id,
+                id: normalizedID,
+                name: base?.name ?? normalizedID,
                 api: .googleGeminiCli,
                 provider: oauthProvider,
-                baseUrl: endpoint,
+                baseUrl: "",
                 reasoning: supportsThinking,
                 input: [.text, .image],
                 cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
-                contextWindow: base?.contextWindow ?? (id.lowercased().contains("claude") ? 200_000 : 1_048_576),
-                maxTokens: GeminiAccount.modelMaxTokens(id),
-                thinkingLevelMap: supportsThinking ? base?.thinkingLevelMap : nil,
+                contextWindow: base?.contextWindow ?? (normalizedID.lowercased().contains("claude") ? 200_000 : 1_048_576),
+                maxTokens: GeminiAccount.modelMaxTokens(normalizedID),
+                thinkingLevelMap: levelMap,
+                inputLimits: base?.inputLimits
+            )
+        }
+        if self == .gemini {
+            let normalizedID = Self.normalizeGeminiModelID(id, usesOAuth: false, storage: resolvedStorage)
+            let base = Self.knownModel(provider: "google", id: normalizedID)
+                ?? Self.knownModel(provider: "google", id: "gemini-2.5-flash")
+            let supportsThinking = GeminiAccount.modelSupportsThinking(normalizedID)
+            let levelMap = supportsThinking
+                ? (GeminiAccount.thinkingLevelMap(for: normalizedID) ?? base?.thinkingLevelMap)
+                : nil
+            return Model(
+                id: normalizedID,
+                name: base?.name ?? normalizedID,
+                api: .googleGenerativeAI,
+                provider: "google",
+                baseUrl: base?.baseUrl ?? "https://generativelanguage.googleapis.com/v1beta",
+                reasoning: supportsThinking,
+                input: [.text, .image],
+                cost: base?.cost ?? ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+                contextWindow: base?.contextWindow ?? 1_048_576,
+                maxTokens: base?.maxTokens ?? 65_536,
+                thinkingLevelMap: levelMap,
                 inputLimits: base?.inputLimits
             )
         }
@@ -612,7 +673,18 @@ enum ModelKeys {
     /// Each provider's model: its first (Claude Sonnet 5.5, GPT-6.1 Terra) unless the owner picks another.
     static func model(for provider: ModelProvider, storage: PokiStorage = .live) -> String {
         let available = ModelCatalog.available(provider, storage: storage)
-        let saved = storage.defaults.string(forKey: "chat.model.\(provider.rawValue)")
+        var saved = storage.defaults.string(forKey: "chat.model.\(provider.rawValue)")
+        if provider == .gemini, let rawSaved = saved {
+            let migrated = ModelProvider.normalizeGeminiModelID(
+                rawSaved,
+                usesOAuth: provider.usesAccountSignIn(in: storage),
+                storage: storage
+            )
+            if migrated != rawSaved {
+                storage.defaults.set(migrated, forKey: "chat.model.gemini")
+                saved = migrated
+            }
+        }
         return saved.flatMap { id in available.contains { $0.id == id } ? id : nil } ?? available.first?.id ?? provider.models(in: storage).first?.id ?? ""
     }
 
@@ -832,7 +904,13 @@ enum ModelCredential {
             return ModelKeys.key(.copilot, service: modelKeysService)
         }
         if provider == .gemini {
-            if piProvider == "google-antigravity" || piProvider == "google-gemini-cli" || (GeminiAccount.isSignedIn(service: modelKeysService) && !ModelKeys.hasKey(.gemini, service: modelKeysService)) {
+            if piProvider == "google-antigravity" || piProvider == "google-gemini-cli" {
+                return await GeminiAccount.apiCredential(service: modelKeysService)
+            }
+            if let directKey = ModelKeys.key(.gemini, service: modelKeysService), !GeminiAccount.prefersOAuth() {
+                return directKey
+            }
+            if GeminiAccount.isSignedIn(service: modelKeysService) {
                 return await GeminiAccount.apiCredential(service: modelKeysService)
             }
             return ModelKeys.key(.gemini, service: modelKeysService)

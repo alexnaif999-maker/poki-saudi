@@ -325,6 +325,67 @@ static NSArray<NSString *> *SRSelectorsWith(Class cls, NSString *part) {
     [_lifecycleLock unlock];
     return value;
 }
+- (void)markAuthorizedFromAllowance {
+    [_lifecycleLock lock];
+    _authorizedThisLaunch = YES;
+    [_lifecycleLock unlock];
+}
+- (BOOL)disableAutomationOnSessionLocked:(id)session {
+    if (!session) return NO;
+    BOOL paused = NO;
+    static SEL directSel = NULL;
+    static SEL proxySel = NULL;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        directSel = NSSelectorFromString(@"disableAutomationModeWithError:");
+        proxySel = NSSelectorFromString(@"_XCT_disableAutomationModeWithReply:");
+    });
+    if ([session respondsToSelector:directSel] && SRABI(session, directSel, "B", @[@"^@"])) {
+        NSError *err = nil;
+        paused = ((BOOL (*)(id, SEL, NSError **))objc_msgSend)(session, directSel, &err);
+    } else {
+        id proxy = [session respondsToSelector:@selector(daemonProxy)] ? [session daemonProxy] : nil;
+        NSMethodSignature *sig = [proxy methodSignatureForSelector:proxySel];
+        if (proxy && sig && sig.numberOfArguments == 3 && !strcmp([sig getArgumentTypeAtIndex:2], "@?")) {
+            dispatch_semaphore_t done = dispatch_semaphore_create(0);
+            __block BOOL answered = NO;
+            void (^reply)(NSError *) = ^(__unused NSError *replyErr) {
+                answered = YES;
+                dispatch_semaphore_signal(done);
+            };
+            ((void (*)(id, SEL, id))objc_msgSend)(proxy, proxySel, reply);
+            dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC));
+            paused = answered;
+        }
+    }
+    if (paused) {
+        [_lifecycleLock lock];
+        if (_observed == session) { _enabled = nil; _enabledGeneration = 0; }
+        [_lifecycleLock unlock];
+    }
+    return paused;
+}
+- (BOOL)pauseAutomationQuickly {
+    if (![self hasAuthorizedThisLaunch]) return NO;
+    [_prepareLock lock];
+    @try {
+        [_lifecycleLock lock];
+        id session = _observed;
+        BOOL active = session != nil && _enabled == session && !_invalidated && _token != nil && _enabledGeneration == _generation;
+        [_lifecycleLock unlock];
+        if (!active) return YES;
+        if ([self disableAutomationOnSessionLocked:session]) return YES;
+        // On iOS 27+, XCTRunnerDaemonSession has no disableAutomationMode selector; invalidating the
+        // owned connection makes testmanagerd run disableAutomationModeForClient: immediately and removes
+        // SpringBoard's dimming curtain + "Automation Running" text without asking for the passcode again.
+        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27) {
+            return [self close];
+        }
+        return NO;
+    } @finally {
+        [_prepareLock unlock];
+    }
+}
 - (BOOL)pulsePauseAutomationIfIdle:(BOOL (^)(void))stillIdle {
     if (![self hasAuthorizedThisLaunch] || (stillIdle && !stillIdle())) return NO;
     if (![_prepareLock tryLock]) return NO;
@@ -335,36 +396,12 @@ static NSArray<NSString *> *SRSelectorsWith(Class cls, NSString *part) {
         BOOL active = session != nil && _enabled == session && !_invalidated && _token != nil && _enabledGeneration == _generation;
         [_lifecycleLock unlock];
         if (!active) return NO;
-
-        BOOL paused = NO;
-        static SEL directSel = NULL;
-        static SEL proxySel = NULL;
-        static dispatch_once_t onceToken;
-        dispatch_once(&onceToken, ^{
-            directSel = NSSelectorFromString(@"disableAutomationModeWithError:");
-            proxySel = NSSelectorFromString(@"_XCT_disableAutomationModeWithReply:");
-        });
-        if ([session respondsToSelector:directSel] && SRABI(session, directSel, "B", @[@"^@"])) {
-            NSError *err = nil;
-            paused = ((BOOL (*)(id, SEL, NSError **))objc_msgSend)(session, directSel, &err);
-        } else {
-            id proxy = [session respondsToSelector:@selector(daemonProxy)] ? [session daemonProxy] : nil;
-            NSMethodSignature *sig = [proxy methodSignatureForSelector:proxySel];
-            if (proxy && sig && sig.numberOfArguments == 3 && !strcmp([sig getArgumentTypeAtIndex:2], "@?")) {
-                dispatch_semaphore_t done = dispatch_semaphore_create(0);
-                __block BOOL answered = NO;
-                void (^reply)(void) = ^{ answered = YES; dispatch_semaphore_signal(done); };
-                ((void (*)(id, SEL, id))objc_msgSend)(proxy, proxySel, reply);
-                dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC));
-                paused = answered;
-            }
+        if ([self disableAutomationOnSessionLocked:session]) return YES;
+        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27) {
+            if (stillIdle && !stillIdle()) return NO;
+            return [self close];
         }
-        if (paused) {
-            [_lifecycleLock lock];
-            if (_observed == session) { _enabled = nil; _enabledGeneration = 0; }
-            [_lifecycleLock unlock];
-        }
-        return paused;
+        return NO;
     } @finally {
         [_prepareLock unlock];
     }
@@ -421,7 +458,7 @@ static NSArray<NSString *> *SRSelectorsWith(Class cls, NSString *part) {
     // keeps holding the closed one). Waiting on the promise on every call cost 3 s per prepare once
     // it stopped fulfilling (the app check on CI: "prepare reused at 3.0 s"), and that wait plus the
     // owned open's wait ran past PokiCore's 8 s for opening a session.
-    BOOL owned = getenv("POKI_INPROCESS_OWNED_SESSION") != NULL;
+    BOOL owned = getenv("POKI_INPROCESS_OWNED_SESSION") != NULL || NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27;
     [_lifecycleLock lock];
     BOOL hadSession = _observed != nil;
     [_lifecycleLock unlock];

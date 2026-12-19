@@ -46,7 +46,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// way; the next prepare turns it on again. Keys: paused, how, selectors (what the session offers).
 - (NSDictionary<NSString *, id> *)pauseAutomation;
 - (BOOL)hasAuthorizedThisLaunch;
+- (void)markAuthorizedFromAllowance;
 - (BOOL)pulsePauseAutomationIfIdle:(BOOL (^)(void))stillIdle;
+- (BOOL)pauseAutomationQuickly;
 @end
 
 // Inserts into the CURRENTLY FOCUSED field. Does not focus, clear, paste or verify.

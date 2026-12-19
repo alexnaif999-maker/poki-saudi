@@ -1302,16 +1302,16 @@ final class VoiceModel {
 
     var usesChatGPTSubscription: Bool {
         guard hasSubscriptionBridge, ChatGPTAccount.isSignedIn(storage: storage) else { return false }
+        let selected = ModelKeys.selectedProvider(in: storage)
         switch VoiceDirect.routePreference(in: storage) {
-        case .chatgpt:
-            return true
-        case .direct:
-            if VoiceDirect.apiKey(in: storage) != nil { return false }
-            return ModelKeys.selectedProvider(in: storage) == .chatgpt
         case .off:
             return false
-        case .automatic:
-            return ModelKeys.selectedProvider(in: storage) == .chatgpt
+        case .chatgpt:
+            return true
+        case .direct, .automatic:
+            // Always use ChatGPT's own real native voice (CodexVoice) whenever a ChatGPT model
+            // (e.g. GPT-6.2 Astra / Sol / Terra) is the active selected chat model!
+            return selected == .chatgpt
         }
     }
 
@@ -1365,6 +1365,28 @@ final class VoiceModel {
             guard !Task.isCancelled else { return }
             self?.interrupted = false
         }
+    }
+
+    /// The `ChatModel.sessionID` in which the current/latest voice transcript was started, so opening
+    /// a brand-new chat or switching conversations never leaks voice bubbles across chats.
+    private(set) var boundChatSessionID: String?
+
+    /// Immediately stops any active call/dictation/fast-voice/TTS, flushes pending transcript lines into
+    /// the conversation being left, and wipes all voice UI bubbles cleanly for the new chat.
+    func resetForConversationSwitch() {
+        if isOn || isConnecting || dictation != nil || fastVoiceSession != nil || liveCloseTimeout != nil {
+            stop(immediately: true)
+        } else {
+            endTranscript()
+        }
+        OrbitVoiceSpeaker.shared.stop()
+        lines.removeAll()
+        lastLines.removeAll()
+        lastEnd = nil
+        liveCaptions.removeAll()
+        fastVoiceLiveCaption = nil
+        boundChatSessionID = nil
+        dismissProblem()
     }
 
     /// A live Realtime conversation is on (not the hold-to-dictate fallback).
@@ -1496,6 +1518,7 @@ final class VoiceModel {
             PokiEntry.shared.cancelTalkRecovery()
             fastVoiceRecovery.beginRequest()
         }
+        boundChatSessionID = AskPoki.chat?.sessionID
         phase = .connecting
         fastVoiceCaptureFailure = nil
         needsChatGPTSignIn = false
@@ -1532,7 +1555,8 @@ final class VoiceModel {
             return nil
         }
         appAudio = context
-        if fastVoiceEnabled, appAudio == nil, !rehearsing {
+        let hasNativeModelLiveVoice = usesChatGPTSubscription || VoiceDirect.apiKey(in: storage) != nil
+        if fastVoiceEnabled, !hasNativeModelLiveVoice, appAudio == nil, !rehearsing {
             return await startFastVoice(
                 session: number,
                 microphone: microphone,
@@ -2051,15 +2075,31 @@ final class VoiceModel {
     var onConversationEnded: (@MainActor (_ lines: [VoiceLine], _ started: Date) -> Void)?
 
     private func endTranscript() {
-        guard let ended = transcript else { return }
+        defer {
+            lines.removeAll()
+            liveCaptions.removeAll()
+            fastVoiceLiveCaption = nil
+            boundChatSessionID = nil
+        }
+        guard let ended = transcript else {
+            if !lines.isEmpty, let onConversationEnded {
+                let captured = lines.filter { $0.role == .you || $0.role == .poki || $0.role == .tool }
+                if !captured.isEmpty {
+                    onConversationEnded(captured, Date())
+                }
+            }
+            return
+        }
         saveTranscriptNow()
         transcript = nil
         let said = lines.count >= ended.from ? Array(lines[ended.from...]) : []
-        guard let onConversationEnded, !said.isEmpty else { return }
+        guard let onConversationEnded, !said.isEmpty else {
+            SessionStore.shared.delete(ended.id)
+            return
+        }
         onConversationEnded(said, ended.started)
         // Now in the chat's own session: the voice row (kept while it ran, in case Poki closed) goes.
         SessionStore.shared.delete(ended.id)
-        lines.removeAll()
     }
 
     /// Ends the conversation only if the caller still owns the active session.
@@ -2723,6 +2763,7 @@ final class VoiceModel {
     }
 
     func activateDictation(_ dictation: Dictation, session number: Int? = nil, listen: () throws -> Void) {
+        if boundChatSessionID == nil { boundChatSessionID = AskPoki.chat?.sessionID }
         bindDictation(dictation)
         holdingMicrophone = true
         do {

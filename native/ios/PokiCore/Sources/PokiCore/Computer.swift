@@ -303,7 +303,7 @@ final class Computer: @unchecked Sendable {
     }
 
     static let settle: [String: Double] = ["tap": 0.45, "type": 0.25, "key": 0.3, "swipe": 0.6, "drag": 0.35, "adjust": 0.2, "long_press": 0.4, "pinch": 0.6, "button": 0.7, "launch": 0.9, "scroll_to": 0.2, "wait": 0, "wait_until": 0, "run_read": 0]
-    static let turboSettle: [String: Double] = ["tap": 0.04, "type": 0.01, "key": 0.025, "swipe": 0.08, "drag": 0.05, "adjust": 0.03, "long_press": 0.08, "pinch": 0.10, "button": 0.10, "launch": 0.16, "scroll_to": 0.03, "wait": 0, "wait_until": 0, "run_read": 0]
+    static let turboSettle: [String: Double] = ["tap": 0.025, "type": 0.01, "key": 0.02, "swipe": 0.045, "drag": 0.035, "adjust": 0.02, "long_press": 0.05, "pinch": 0.06, "button": 0.08, "launch": 0.12, "scroll_to": 0.02, "wait": 0, "wait_until": 0, "run_read": 0]
     func settlePause(for kind: String) -> Double {
         if config.turboMode() {
             return Self.turboSettle[kind] ?? 0.04

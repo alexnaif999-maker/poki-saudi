@@ -272,6 +272,19 @@ private struct AccountDetail: View {
                 }
                 if !provider.signsIn {
                     Button("Replace Key") { activeSheet = .key }
+                } else if provider == .gemini {
+                    Button(ModelKeys.hasKey(.gemini) ? "تحديث مفتاح API للصوت الحي (Gemini Live)" : "إضافة مفتاح API للصوت الحي (اختياري)") {
+                        activeSheet = .key
+                    }
+                    if ModelKeys.hasKey(.gemini) {
+                        Toggle("استخدام حساب قوقل المرتبط للمحادثة", isOn: Binding(
+                            get: { GeminiAccount.prefersOAuth() },
+                            set: { newValue in
+                                GeminiAccount.setPreferOAuth(newValue)
+                                ModelKeys.saved += 1
+                            }
+                        ))
+                    }
                 }
             }
 
@@ -321,7 +334,7 @@ private struct AccountDetail: View {
                         return
                     } else if provider == .copilot && CopilotAccount.signedIn && !ModelKeys.hasKey(.copilot) {
                         try? CopilotAccount.signOut()
-                    } else if provider == .gemini && GeminiAccount.signedIn && !ModelKeys.hasKey(.gemini) {
+                    } else if provider == .gemini && GeminiAccount.signedIn && provider.signsIn {
                         try? GeminiAccount.signOut()
                     } else if provider == .anthropic && ClaudeAccount.signedIn && !ModelKeys.hasKey(.anthropic) {
                         try? ClaudeAccount.signOut()

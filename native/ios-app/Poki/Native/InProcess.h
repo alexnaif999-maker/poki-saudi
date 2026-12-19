@@ -111,6 +111,7 @@ FOUNDATION_EXPORT CGPoint PKWorkspaceLauncherPoint(NSDictionary<NSString *, NSAr
 - (NSDictionary<NSString *, id> *)pauseAutomation;
 - (void)beginStealthBurst;
 - (void)endStealthBurst;
+- (BOOL)isStealthCompatibleSessionGeneration:(uint64_t)requestedGeneration;
 /// One or more fingers, each a path pressed at its first point and lifted at its last, sent as one
 /// event. Waits up to `timeout` for the daemon's reply; a dispatched event is never sent again.
 - (PKOutcome *)touch:(NSArray<NSArray<PKTouchPoint *> *> *)fingers timeout:(double)timeout;

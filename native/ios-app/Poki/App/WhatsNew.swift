@@ -38,19 +38,19 @@ struct WhatsNewRelease: Equatable, Identifiable {
 /// Single source of truth for What's New content in Saudi Colloquial Arabic.
 enum WhatsNewCatalog {
     static let current = WhatsNewRelease(
-        version: "1.0.0",
+        version: "1.0.1",
         items: [
             WhatsNewItem(
-                id: "antigravity-oauth-accounts",
-                symbol: "person.badge.key.fill",
-                title: WhatsNewText("ربط مباشر لحساباتك بدون مفاتيح API"),
-                summary: WhatsNewText("اربط جمناي عبر Antigravity، أو حسابك في شات جي بي تي وكلود وOpenRouter بضغطة وحدة وبحفظ مشفّر داخل الجوال.")
+                id: "gemini-and-native-voice-101",
+                symbol: "sparkles",
+                title: WhatsNewText("إصلاح شامل لجمناي وصوت النموذج المختار الأصلي"),
+                summary: WhatsNewText("جمناي يعمل بثبات كامل عبر Antigravity ومفاتيح API، والمكالمة الصوتية تتكلم تلقائياً بنفس صوت النموذج المختار (شات جي بي تي أسترا أو جمناي) مع تصفير المحادثة الصوتية فور فتح شات جديد.")
             ),
             WhatsNewItem(
-                id: "turbo-vision-typing",
+                id: "zero-dimming-instant-touch-101",
                 symbol: "bolt.fill",
-                title: WhatsNewText("رؤية وكتابة وتحكم بالشاشة بسرعة الصاروخ"),
-                summary: WhatsNewText("وضع السرعة الفائقة يقرأ الشاشة فوراً ويكتب دفعة وحدة بدون تقطيع وينفّذ أوامر فتح التطبيقات بلحظتها.")
+                title: WhatsNewText("تحكم فوري بالشاشة بدون تعتيم أو نصوص مزعجة"),
+                summary: WhatsNewText("قراءة وتصوير الشاشة بدون تفعيل ستارة التعتيم، مع لمس وتمرير واستجابة أسرع بمرتين.")
             ),
             WhatsNewItem(
                 id: "saudi-arabic-ui",

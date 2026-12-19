@@ -352,8 +352,6 @@ final class InProcessWDA: DirectAutomationTransport, @unchecked Sendable {
 
     func fetchDirectScreenSize(timeout: Double) async throws -> ScreenSize {
         try await lanes.execute(key: "GET /wda/screen", picture: false, timeout: timeout) { [unowned self] _ in
-            self.native.beginStealthBurst()
-            defer { self.native.endStealthBurst() }
             let geometry = self.native.readDisplayGeometry()
             guard !geometry.routesDisplay.boolValue || !geometry.bounds.isEmpty else {
                 throw RunnerError(message: "the runner refused GET /wda/screen: target_display_unavailable: read the active screen again", delivery: .notSent, status: 500, code: "unknown error")
@@ -369,8 +367,6 @@ final class InProcessWDA: DirectAutomationTransport, @unchecked Sendable {
 
     func fetchDirectScreenshot(timeout: Double) async throws -> DirectScreenCapture {
         try await lanes.execute(key: "GET /screenshot", picture: true, timeout: timeout) { [unowned self] whileHeld in
-            self.native.beginStealthBurst()
-            defer { self.native.endStealthBurst() }
             var code: NSString?
             var observation: NSDictionary?
             guard let png = self.native.screenshot(&code, refreshViewport: !whileHeld, observation: &observation) else {
@@ -392,8 +388,6 @@ final class InProcessWDA: DirectAutomationTransport, @unchecked Sendable {
 
     func fetchDirectTree(timeout: Double) async throws -> DirectTreeResult {
         try await lanes.execute(key: "GET /source", picture: false, timeout: timeout) { [unowned self] _ in
-            self.native.beginStealthBurst()
-            defer { self.native.endStealthBurst() }
             var frontInfo: NSDictionary?
             var code: NSString?
             guard let nodes = self.native.sourceSnapshot(&frontInfo, focused: nil, maxDepth: self.maxDepth, maxChildren: self.maxChildren, code: &code) else {
@@ -448,8 +442,6 @@ final class InProcessWDA: DirectAutomationTransport, @unchecked Sendable {
 
     func fetchDirectHitCheck(at point: (x: Double, y: Double), timeout: Double) async throws -> DirectHitCheckResult? {
         try await lanes.execute(key: "POST /poki/hit-check", picture: false, timeout: timeout) { [unowned self] _ in
-            self.native.beginStealthBurst()
-            defer { self.native.endStealthBurst() }
             guard let raw = self.native.hitCheck(at: CGPoint(x: point.x, y: point.y), timeout: timeout),
                   let bundleID = raw["bundleId"] as? String, !bundleID.isEmpty,
                   let type = raw["type"] as? String, !type.isEmpty else {
@@ -491,7 +483,12 @@ final class InProcessWDA: DirectAutomationTransport, @unchecked Sendable {
             (status, (["value": ["error": .string(code), "message": .string(message)]] as JSON).data())
         }
         if let session, session != "inprocess-\(native.generation())", key != "DELETE /session" {
-            return refused(404, "invalid session id", "the automation session \(session) has ended (now generation \(native.generation()))")
+            let parsedGen = session.hasPrefix("inprocess-") ? UInt64(session.dropFirst("inprocess-".count)) : nil
+            if let parsedGen, native.isStealthCompatibleSessionGeneration(parsedGen) {
+                // Stealth close cleared the overlay between bursts; keep serving seamlessly on the reopened generation.
+            } else {
+                return refused(404, "invalid session id", "the automation session \(session) has ended (now generation \(native.generation()))")
+            }
         }
         if native.hasSelectedPane, ["POST /wda/homescreen", "POST /wda/apps/launch", "POST /wda/apps/activate", "POST /wda/apps/terminate"].contains(key),
            !(key == "POST /wda/apps/activate" && native.hasDuoCompanion) {

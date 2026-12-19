@@ -92,8 +92,24 @@ enum VoiceDirect {
     static var account: VoiceAccount? { account(in: .live) }
 
     static func account(in storage: PokiStorage = .live) -> VoiceAccount? {
+        let activeProvider = ModelKeys.selectedProvider(in: storage)
+        switch activeProvider {
+        case .chatgpt:
+            if ChatGPTAccount.isSignedIn(storage: storage) { return nil }
+        case .gemini:
+            if ModelKeys.hasKey(.gemini, storage: storage) { return .gemini }
+        case .openai:
+            if ModelKeys.hasKey(.openai, storage: storage) { return .openai }
+        case .custom:
+            if let current = CustomProviders.current(in: storage), current.liveVoice, current.primary != nil {
+                return .custom(current.id)
+            }
+        default:
+            break
+        }
         if let custom = CustomProviders.all(in: storage).first(where: { $0.liveVoice && $0.primary != nil }) { return .custom(custom.id) }
         if isGeminiEnabled(in: storage), ModelKeys.hasKey(.gemini, storage: storage) { return .gemini }
+        if ModelKeys.hasKey(.gemini, storage: storage), !ModelKeys.hasKey(.openai, storage: storage) { return .gemini }
         return isEnabled(in: storage) && ModelKeys.hasKey(.openai, storage: storage) ? .openai : nil
     }
 
@@ -164,11 +180,7 @@ enum VoiceDirect {
                 storage.defaults.set(false, forKey: "voice.gemini.enabled")
             }
         }
-        if on {
-            if explicit || account == .gemini || ModelKeys.selectedProvider(in: storage) == .chatgpt {
-                storage.defaults.set(VoiceRoutePreference.direct.rawValue, forKey: routePreferenceKey)
-            }
-        } else if routePreference(in: storage) == .direct, Self.account(in: storage) == nil {
+        if !on, routePreference(in: storage) == .direct, Self.account(in: storage) == nil {
             storage.defaults.set(VoiceRoutePreference.automatic.rawValue, forKey: routePreferenceKey)
         }
         ModelKeys.saved += 1
@@ -501,15 +513,193 @@ struct OpeningSpeech {
 /// Shared high-clarity speech helper that plays through the active speaker session (never silenced by the
 /// hardware mute switch) and picks the best installed Arabic or matching-language voice automatically.
 @MainActor
-final class OrbitVoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate {
+final class OrbitVoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     static let shared = OrbitVoiceSpeaker()
     private let synthesizer = AVSpeechSynthesizer()
+    private var audioPlayer: AVAudioPlayer?
+    private var neuralTask: Task<Void, Never>?
+    private var speechGeneration: UInt64 = 0
     var onFinished: (() -> Void)?
 
     override init() {
         super.init()
         synthesizer.usesApplicationAudioSession = true
         synthesizer.delegate = self
+    }
+
+    /// Builds a valid 44-byte RIFF/WAVE container around raw 16-bit signed little-endian mono PCM (e.g. 24 kHz from Gemini Native Audio).
+    static func wrapPCM16MonoAsWAV(_ pcm: Data, sampleRate: UInt32 = 24_000) -> Data {
+        var header = Data(capacity: 44 + pcm.count)
+        let dataSize = UInt32(pcm.count)
+        let riffSize = UInt32(36) &+ dataSize
+        let byteRate = sampleRate * 2
+        let blockAlign: UInt16 = 2
+        let bitsPerSample: UInt16 = 16
+        let audioFormat: UInt16 = 1
+        let numChannels: UInt16 = 1
+
+        func appendASCII(_ s: String) { header.append(contentsOf: s.utf8) }
+        func appendU32(_ v: UInt32) { var le = v.littleEndian; withUnsafeBytes(of: &le) { header.append(contentsOf: $0) } }
+        func appendU16(_ v: UInt16) { var le = v.littleEndian; withUnsafeBytes(of: &le) { header.append(contentsOf: $0) } }
+
+        appendASCII("RIFF")
+        appendU32(riffSize)
+        appendASCII("WAVE")
+        appendASCII("fmt ")
+        appendU32(16)
+        appendU16(audioFormat)
+        appendU16(numChannels)
+        appendU32(sampleRate)
+        appendU32(byteRate)
+        appendU16(blockAlign)
+        appendU16(bitsPerSample)
+        appendASCII("data")
+        appendU32(dataSize)
+        header.append(pcm)
+        return header
+    }
+
+    private static func extractGeminiInlineAudio(from json: [String: Any]) -> Data? {
+        let root = (json["response"] as? [String: Any]) ?? json
+        guard let candidates = root["candidates"] as? [[String: Any]] else { return nil }
+        for cand in candidates {
+            guard let content = cand["content"] as? [String: Any],
+                  let parts = content["parts"] as? [[String: Any]] else { continue }
+            for part in parts {
+                guard let inline = (part["inlineData"] as? [String: Any]) ?? (part["inline_data"] as? [String: Any]),
+                      let b64 = inline["data"] as? String,
+                      let raw = Data(base64Encoded: b64, options: .ignoreUnknownCharacters),
+                      !raw.isEmpty else { continue }
+                let mime = ((inline["mimeType"] as? String) ?? (inline["mime_type"] as? String) ?? "audio/pcm").lowercased()
+                if mime.contains("wav") || mime.contains("mpeg") || mime.contains("mp3") || mime.contains("aac") {
+                    return raw
+                }
+                var rate: UInt32 = 24_000
+                if let range = mime.range(of: #"rate=(\d+)"#, options: .regularExpression) {
+                    let digits = mime[range].replacingOccurrences(of: "rate=", with: "")
+                    if let parsed = UInt32(digits), parsed >= 8_000 { rate = parsed }
+                }
+                return wrapPCM16MonoAsWAV(raw, sampleRate: rate)
+            }
+        }
+        return nil
+    }
+
+    private static func synthesizeGeminiNativeVoice(_ text: String, storage: PokiStorage = .live) async -> Data? {
+        let voiceName = VoiceCatalog.voice(for: .gemini, in: storage).apiName
+        let generationConfig: [String: Any] = [
+            "responseModalities": ["AUDIO"],
+            "speechConfig": [
+                "voiceConfig": [
+                    "prebuiltVoiceConfig": [
+                        "voiceName": voiceName,
+                    ],
+                ],
+            ],
+        ]
+        let promptText = "Read the following reply aloud naturally in its language with no extra words:\n\(text)"
+        let contents: [[String: Any]] = [
+            ["role": "user", "parts": [["text": promptText]]],
+        ]
+
+        // 1. Direct Google AI Studio key if present (`gemini-2.5-flash-preview-tts`)
+        if let apiKey = ModelKeys.key(.gemini, storage: storage), !apiKey.isEmpty {
+            for modelID in ["gemini-2.5-flash-preview-tts", "gemini-2.5-flash"] {
+                guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(modelID):generateContent") else { continue }
+                var req = URLRequest(url: url, timeoutInterval: 10)
+                req.httpMethod = "POST"
+                req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.httpBody = try? JSONSerialization.data(withJSONObject: [
+                    "contents": contents,
+                    "generationConfig": generationConfig,
+                ])
+                if let (data, resp) = try? await URLSession.shared.data(for: req),
+                   let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                   let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                   let wav = extractGeminiInlineAudio(from: json) {
+                    return wav
+                }
+            }
+        }
+
+        // 2. Signed-in Google OAuth (Antigravity / Cloud Code Assist)
+        if GeminiAccount.isSignedIn(storage: storage),
+           let rawCred = await GeminiAccount.apiCredential(service: storage.keychainService),
+           let credData = rawCred.data(using: .utf8),
+           let credJSON = (try? JSONSerialization.jsonObject(with: credData)) as? [String: Any],
+           let token = credJSON["token"] as? String,
+           let projectId = credJSON["projectId"] as? String,
+           !token.isEmpty {
+            for endpoint in GeminiAccount.antigravityEndpoints {
+                for modelID in ["gemini-2.5-flash-preview-tts", "gemini-2.5-flash"] {
+                    guard let url = URL(string: "\(endpoint)/v1internal:generateContent") else { continue }
+                    var req = URLRequest(url: url, timeoutInterval: 10)
+                    req.httpMethod = "POST"
+                    req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    req.setValue("antigravity/1.21.9 darwin/arm64", forHTTPHeaderField: "User-Agent")
+                    req.httpBody = try? JSONSerialization.data(withJSONObject: [
+                        "project": projectId,
+                        "model": modelID,
+                        "request": [
+                            "contents": contents,
+                            "generationConfig": generationConfig,
+                        ],
+                    ])
+                    if let (data, resp) = try? await URLSession.shared.data(for: req),
+                       let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                       let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                       let wav = extractGeminiInlineAudio(from: json) {
+                        return wav
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func synthesizeOpenAINativeVoice(_ text: String, storage: PokiStorage = .live) async -> Data? {
+        guard let apiKey = ModelKeys.key(.openai, storage: storage), !apiKey.isEmpty,
+              let url = URL(string: "https://api.openai.com/v1/audio/speech") else { return nil }
+        let selectedVoice = VoiceCatalog.voice(for: .realtimeAPI, in: storage).rawValue
+        let voice = ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"].contains(selectedVoice)
+            ? selectedVoice : "marin"
+        var req = URLRequest(url: url, timeoutInterval: 10)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "model": "gpt-4o-mini-tts",
+            "input": text,
+            "voice": voice,
+            "response_format": "wav",
+        ])
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              data.count > 128 else {
+            return nil
+        }
+        return data
+    }
+
+    /// Synthesizes audio using the currently selected chat model's own native neural voice whenever available.
+    static func synthesizeNativeModelAudio(for cleanedText: String, storage: PokiStorage = .live) async -> Data? {
+        guard !cleanedText.isEmpty else { return nil }
+        let active = ModelKeys.selectedProvider(in: storage)
+        switch active {
+        case .gemini:
+            if let audio = await synthesizeGeminiNativeVoice(cleanedText, storage: storage) { return audio }
+            if let audio = await synthesizeOpenAINativeVoice(cleanedText, storage: storage) { return audio }
+        case .openai, .chatgpt:
+            if let audio = await synthesizeOpenAINativeVoice(cleanedText, storage: storage) { return audio }
+            if let audio = await synthesizeGeminiNativeVoice(cleanedText, storage: storage) { return audio }
+        default:
+            if let audio = await synthesizeOpenAINativeVoice(cleanedText, storage: storage) { return audio }
+            if let audio = await synthesizeGeminiNativeVoice(cleanedText, storage: storage) { return audio }
+        }
+        return nil
     }
 
     static func containsArabic(_ text: String) -> Bool {
@@ -599,19 +789,48 @@ final class OrbitVoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate {
             onFinished?()
             return
         }
-        synthesizer.stopSpeaking(at: .immediate)
-        if !keepCurrentSession {
-            Self.activatePlaybackAudioSession()
+        stop()
+        speechGeneration &+= 1
+        let gen = speechGeneration
+        neuralTask = Task { @MainActor [weak self] in
+            guard let self, self.speechGeneration == gen else { return }
+            if let wavData = await Self.synthesizeNativeModelAudio(for: cleaned),
+               self.speechGeneration == gen, !Task.isCancelled {
+                if !keepCurrentSession { Self.activatePlaybackAudioSession() }
+                if let player = try? AVAudioPlayer(data: wavData) {
+                    player.delegate = self
+                    player.volume = 1.0
+                    player.prepareToPlay()
+                    self.audioPlayer = player
+                    if player.play() {
+                        return
+                    }
+                }
+            }
+            guard self.speechGeneration == gen, !Task.isCancelled else { return }
+            if !keepCurrentSession { Self.activatePlaybackAudioSession() }
+            let utterance = AVSpeechUtterance(string: cleaned)
+            utterance.voice = Self.bestVoice(for: cleaned)
+            utterance.rate = 0.51
+            utterance.volume = 1.0
+            self.synthesizer.speak(utterance)
         }
-        let utterance = AVSpeechUtterance(string: cleaned)
-        utterance.voice = Self.bestVoice(for: cleaned)
-        utterance.rate = 0.51
-        utterance.volume = 1.0
-        synthesizer.speak(utterance)
     }
 
     func stop() {
+        speechGeneration &+= 1
+        neuralTask?.cancel()
+        neuralTask = nil
+        audioPlayer?.stop()
+        audioPlayer = nil
         synthesizer.stopSpeaking(at: .immediate)
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in
+            if self.audioPlayer === player { self.audioPlayer = nil }
+            self.onFinished?()
+        }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
@@ -866,12 +1085,10 @@ final class Dictation: NSObject, AVSpeechSynthesizerDelegate {
             onSpoken?()
             return
         }
-        OrbitVoiceSpeaker.activatePlaybackAudioSession()
-        let utterance = AVSpeechUtterance(string: cleaned)
-        utterance.voice = OrbitVoiceSpeaker.bestVoice(for: cleaned)
-        utterance.rate = 0.51
-        utterance.volume = 1.0
-        speaker.speak(utterance)
+        OrbitVoiceSpeaker.shared.onFinished = { [weak self] in
+            self?.onSpoken?()
+        }
+        OrbitVoiceSpeaker.shared.speak(cleaned, keepCurrentSession: false)
     }
 
     func speakAndWait(_ text: String) async {
@@ -879,7 +1096,7 @@ final class Dictation: NSObject, AVSpeechSynthesizerDelegate {
         onSpoken = { continuation.finish() }
         speak(text)
         let timeout = Task {
-            try? await Task.sleep(for: .seconds(8))
+            try? await Task.sleep(for: .seconds(14))
             if !Task.isCancelled { continuation.finish() }
         }
         for await _ in finished {}
@@ -887,7 +1104,10 @@ final class Dictation: NSObject, AVSpeechSynthesizerDelegate {
         stopSpeaking()
     }
 
-    func stopSpeaking() { speaker.stopSpeaking(at: .immediate) }
+    func stopSpeaking() {
+        OrbitVoiceSpeaker.shared.stop()
+        speaker.stopSpeaking(at: .immediate)
+    }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         Task { @MainActor in self.onSpoken?() }
