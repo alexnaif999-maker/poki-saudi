@@ -427,7 +427,7 @@ enum OrbitGeminiTransport {
                 }
 
                 let errText = failedBeforeCommit?.errorMessage ?? ""
-                AppLog.shared.add("gemini", "attempt \(idx + 1)/\(maxAttempts) (\(pair.modelID) @ \(pair.endpoint)) failed: \(errText.prefix(180))")
+                await MainActor.run { AppLog.shared.add("gemini", "attempt \(idx + 1)/\(maxAttempts) (\(pair.modelID) @ \(pair.endpoint)) failed: \(errText.prefix(180))") }
 
                 if isCloudCode, !didRefreshOAuth,
                    (errText.contains("401") || errText.contains("403") || errText.contains("400")
