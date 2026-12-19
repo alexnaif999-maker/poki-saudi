@@ -53,8 +53,8 @@ enum GeminiVoiceFailure: LocalizedError, Equatable {
 
 @MainActor
 final class GeminiVoiceAdapter: VoiceSocketAdapter {
-    nonisolated static let defaultModel = "gemini-4-live"
-    nonisolated static let fallbackModel = "gemini-3.8-live"
+    nonisolated static let defaultModel = "gemini-2.5-flash-native-audio-preview-12-2025"
+    nonisolated static let fallbackModel = "gemini-2.0-flash-live-001"
     nonisolated static let endpoint = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 
     private static let strippedSchemaKeys: Set<String> = [

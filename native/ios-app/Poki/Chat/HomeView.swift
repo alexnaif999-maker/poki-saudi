@@ -92,18 +92,17 @@ struct PokiPortrait: View {
     #endif
 
     private func portrait(_ mood: PokiMood) -> some View {
-        ZStack {
-            Circle().fill(Tint.portrait)
-            // The board's bear is 50 points in the 56-point circle, 6 points down, so the circle
-            // cuts it at the chest.
-            ModelBear(act: mood.act, side: side * 50 / 56, pokes: pokes) {
-                BlinkingFace(mood: mood, side: side * 50 / 56)
-            }
-            .frame(width: side * 50 / 56, height: side * 50 / 56)
-            .offset(y: side * 3 / 56)
+        ModelBear(act: nil, side: side, pokes: pokes) {
+            Image("Bear")
+                .resizable()
+                .interpolation(.high)
+                .antialiased(true)
+                .scaledToFill()
+                .frame(width: side, height: side)
         }
         .frame(width: side, height: side)
         .clipShape(.circle)
+        .overlay(Circle().strokeBorder(Tint.ring, lineWidth: 0.75))
         .accessibilityHidden(true)
     }
 }
@@ -174,7 +173,7 @@ struct PokiFlight: View {
                     if home {
                         PokiMenu(openModel: openModel, tapped: tap, openCustomization: openCustomization,
                                  anchor: .below(),
-                                 accessibilityLabel: "Poki, " + PokiStatusCopy.word(status),
+                                 accessibilityLabel: "ORBIT, " + PokiStatusCopy.word(status),
                                  accessibilityIdentifier: "home.poki") {
                             Color.clear.frame(width: side, height: side).contentShape(.circle)
                         }
@@ -239,11 +238,11 @@ struct PokiHead: View {
                     // not, on iOS 27) and opening it here also retires the hint on the home page.
                     PokiMenu(openModel: openModel, tapped: openDetails, openCustomization: openCustomization,
                              anchor: .below(spacing: 6),
-                             accessibilityLabel: "Poki, " + PokiStatusCopy.word(status),
+                             accessibilityLabel: "ORBIT, " + PokiStatusCopy.word(status),
                              accessibilityIdentifier: "chat.header.details") {
                         // The chevron says the name opens a menu, as a title menu does in the system's apps.
                         HStack(spacing: 3) {
-                            Text(verbatim: "Poki")
+                            Text(verbatim: "ORBIT")
                                 .font(.allo(.caption, .semibold)).foregroundStyle(Color(.label))
                             Image(systemName: "chevron.down")
                                 .font(.caption2.weight(.bold)).imageScale(.small)
@@ -254,7 +253,7 @@ struct PokiHead: View {
                     }
                     .glassSurface(in: Capsule())
                     .glassAppearing()
-                    .accessibilityShowsLargeContentViewer { Text(verbatim: "Poki") }
+                    .accessibilityShowsLargeContentViewer { Text(verbatim: "ORBIT") }
                 }
             }
             .frame(minHeight: 24)
@@ -395,8 +394,9 @@ enum HomeIdea {
     /// The fixed key keeps Forget stable across language changes. The carried mark also appears
     /// when GitHub is not installed, so the task can explain how to install it.
     static var star: HomeShortcut {
-        HomeShortcut(key: "starpokiongithub", app: "", appName: "GitHub", text: AppLocalization.text(LocalizedStringResource("Star Poki")),
-                     prompt: AppLocalization.text(LocalizedStringResource("Open the GitHub app on this iPhone, go to the JosssphZhou/poki repository, and star it. If the app is not installed, stop and ask me to install it from the App Store. Do not use a browser. If I am not signed in, stop on the login screen and let me sign in myself. If I have already starred the repository, tell me and leave it starred.")), icon: "github")
+        HomeShortcut(key: "orbitquickcheck", app: "com.apple.Preferences", appName: AppLocalization.text("الإعدادات"),
+                     text: AppLocalization.text("افحص إعدادات الشبكة"),
+                     prompt: AppLocalization.text("افتح الإعدادات وورني حالة الواي فاي والبلوتوث"), icon: "gear")
     }
 
     static func examples(for language: AppLanguage) -> [HomeShortcut] {

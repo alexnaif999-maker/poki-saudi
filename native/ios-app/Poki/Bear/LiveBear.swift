@@ -389,9 +389,8 @@ struct ModelBear<Flat: View>: View {
     }
 
     private var usable: Bool {
-        guard !store.failed else { return false }
-        if resting { return outfitPreview }
-        return !reduceMotion || outfit.selection != .bare || fadingToBare
+        // Unified ORBIT brand identity: always render the crisp primary logo view instead of the 3D bear mesh.
+        return false
     }
     private var showsModel: Bool { modelled && usable && drawn }
 
@@ -438,8 +437,7 @@ struct ModelBear<Flat: View>: View {
             if showsModel { if handle.sayHi() { hops += 1 } } else if -hopped.timeIntervalSinceNow > 0.55 { hopped = .now; hops += 1 }
         }
         .task(id: glassDeferred) {
-            guard !glassDeferred else { return }
-            store.load()
+            // Skip loading PokiBear.usdz into Metal/RealityKit memory for instant startup & unified logo display.
         }
         .task {
             try? await Task.sleep(for: .milliseconds(300))

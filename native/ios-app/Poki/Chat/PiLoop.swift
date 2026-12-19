@@ -280,7 +280,7 @@ final class PiLoop {
         let agent = "Poki/\(cleanVersion.flatMap { $0.isEmpty ? nil : $0 } ?? "dev")"
         return ClientIdentity(
             userAgent: .custom(agent),
-            attribution: .value(ClientAttribution(name: "Poki", url: "https://github.com/JosssphZhou/poki"))
+            attribution: .value(ClientAttribution(name: "ORBIT", url: "https://github.com/niooksa1-byte/poki-saudi"))
         )
     }
 
@@ -300,7 +300,7 @@ final class PiLoop {
             // Its Chat Completions API does not document OpenAI's prompt_cache_key.
             // https://api-docs.deepseek.com/guides/kv_cache/
             return nil
-        case .anthropic, .gemini, .openrouter:
+        case .anthropic, .copilot, .gemini, .openrouter:
             return nil
         }
     }

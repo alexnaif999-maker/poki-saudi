@@ -129,6 +129,9 @@ struct ChatView: View {
     private var update: String? {
         if let sample = UserDefaults.standard.string(forKey: "pokiUpdate") { return sample }
         guard sampleScene == nil else { return nil }
+        if PokiLiveOTA.shared.hasNewerBinaryRelease, let rel = PokiLiveOTA.shared.latestRelease {
+            return "\(rel.version) (\(rel.build))"
+        }
         if model.signer.updateNotReady, let latest = model.signer.latest { return latest.version }
         if let next = model.signer.next, next.kind == "update" { return next.version }
         return nil
@@ -199,7 +202,7 @@ struct ChatView: View {
             if !bare {
                 ChatTopBar(status: status, home: home, busy: busy, openThreads: openThreads,
                            newConversation: { if home { restarts += 1 } else { chat.newConversation() } },
-                           openDetails: tapPoki, openModel: openModel, openCustomization: openCustomization)
+                           openDetails: tapPoki, openModel: openModel, openCustomization: nil)
                     .logStartupAppearance(.topBar)
             }
         }
@@ -251,7 +254,7 @@ struct ChatView: View {
             GeometryReader { proxy in
                 if !bare {
                     PokiFlight(status: status, home: home, writing: writing, places: anchors.mapValues { proxy[$0] }, pokes: pokes,
-                               tap: tapPoki, openModel: openModel, openCustomization: openCustomization, travel: { flightRise = $0 })
+                               tap: tapPoki, openModel: openModel, openCustomization: nil, travel: { flightRise = $0 })
                 }
             }
         }
@@ -1312,7 +1315,7 @@ struct MessageListHeader: View {
     var dark: Bool
     /// The model answering, under the name (the chat); nil on the voice page.
     var subtitle: String? = nil
-    var title: String = "Poki"
+    var title: String = "ORBIT"
     var back: (() -> Void)? = nil
     /// Settings › Models, for the menu's Add Model.
     var openModel: () -> Void = {}

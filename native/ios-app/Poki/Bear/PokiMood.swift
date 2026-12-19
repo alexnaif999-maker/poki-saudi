@@ -176,20 +176,16 @@ final class DoneLinger {
 struct PokiBear: View {
     var mood: PokiMood
     var small = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ZStack {
-            mood.ground
-            if let image = PokiMood.image(mood, small: small) {
-                Image(uiImage: image).resizable().interpolation(.high).scaledToFit()
-                    .id(mood)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.86).combined(with: .opacity))
-            }
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.3, bounce: 0.55), value: mood)
-        .accessibilityHidden(true)
+        Image("Bear")
+            .resizable()
+            .interpolation(.high)
+            .antialiased(true)
+            .scaledToFill()
+            .aspectRatio(1, contentMode: .fit)
+            .clipped()
+            .accessibilityHidden(true)
     }
 }
 

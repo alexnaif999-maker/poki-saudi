@@ -192,7 +192,7 @@ struct PokiDetailsView: View {
                     .settingsHeader()
                 } footer: {
                     Group {
-                        Text(verbatim: "Poki \(model.signer.installedVersion) (\(model.signer.installedBuild))")
+                        Text(verbatim: "ORBIT v\(model.signer.installedVersion) • Build \(model.signer.installedBuild)")
                             .monospacedDigit()
                             .frame(maxWidth: .infinity)
                             .padding(.top, 12)
@@ -352,7 +352,7 @@ struct PokiDetailsView: View {
         return AppLocalization.text(model.autoUnlock.enabled ? LocalizedStringResource("On") : LocalizedStringResource("Off"))
     }
 
-    private var updateWaits: Bool { !isSample && (model.signer.sessionExpired || model.signer.updateNotReady || model.signer.next?.kind == "update") }
+    private var updateWaits: Bool { !isSample && (PokiLiveOTA.shared.hasNewerBinaryRelease || model.signer.sessionExpired || model.signer.updateNotReady || model.signer.next?.kind == "update") }
     /// The version is the page's last line, so the row only speaks up when an update waits, or when
     /// Apple's sign-in ran out and nothing renews until the owner signs in again.
     private var updatesValue: String? {
@@ -609,7 +609,7 @@ private struct ConversationsSettingsView: View {
         switch author {
         case .you: return Text("You", tableName: "ConversationSearch")
         case .task: return Text("Task", tableName: "ConversationSearch")
-        case .poki: return Text(verbatim: "Poki")
+        case .poki: return Text(verbatim: "ORBIT")
         case .browser: return Text("Browser", tableName: "ConversationSearch")
         case .agent(let name): return Text(verbatim: name)
         }
@@ -714,18 +714,17 @@ private struct PokiNameRow: View {
 
     var body: some View {
         HStack(spacing: min(18, iconSpacing)) {
-            Group {
-                if let image = PokiMood.cutout(mood, small: true) {
-                    Image(uiImage: image).resizable().interpolation(.high).scaledToFit()
-                }
-            }
-            .frame(width: min(SettingsRowMetrics.maximumIconSize, face), height: min(SettingsRowMetrics.maximumIconSize, face))
-            .background(mood == .paused ? Tint.night : Tint.portrait, in: .circle)
-            .clipShape(.circle)
-            .overlay(Circle().strokeBorder(Tint.ring, lineWidth: 1))
-            .padding(.vertical, SettingsRowMetrics.iconLineInset)
-            .accessibilityHidden(true)
-            Text(verbatim: "Poki").font(.allo(.body, .semibold)).foregroundStyle(Color(.label))
+            Image("Bear")
+                .resizable()
+                .interpolation(.high)
+                .antialiased(true)
+                .scaledToFill()
+                .frame(width: min(SettingsRowMetrics.maximumIconSize, face), height: min(SettingsRowMetrics.maximumIconSize, face))
+                .clipShape(.circle)
+                .overlay(Circle().strokeBorder(Tint.ring, lineWidth: 1))
+                .padding(.vertical, SettingsRowMetrics.iconLineInset)
+                .accessibilityHidden(true)
+            Text(verbatim: "ORBIT").font(.allo(.body, .semibold)).foregroundStyle(Color(.label))
                 .accessibilityAddTraits(.isHeader)
             HStack(spacing: 6) {
                 Circle().fill(mood.dot).frame(width: 7, height: 7).accessibilityHidden(true)
@@ -1055,25 +1054,24 @@ struct AboutSettingsView: View {
         List {
             Section {
                 HStack(spacing: min(18, iconSpacing)) {
-                    Group {
-                        if let image = PokiMood.cutout(.ready, small: true) {
-                            Image(uiImage: image).resizable().interpolation(.high).scaledToFit().scaleEffect(1.08)
-                        }
-                    }
-                    .frame(
-                        width: min(SettingsRowMetrics.maximumIconSize, iconSize),
-                        height: min(SettingsRowMetrics.maximumIconSize, iconSize)
-                    )
-                    .background(Tint.portrait, in: .circle)
-                    .clipShape(.circle)
-                    .padding(.vertical, SettingsRowMetrics.iconLineInset)
-                    .accessibilityHidden(true)
+                    Image("Bear")
+                        .resizable()
+                        .interpolation(.high)
+                        .antialiased(true)
+                        .scaledToFill()
+                        .frame(
+                            width: min(SettingsRowMetrics.maximumIconSize, iconSize),
+                            height: min(SettingsRowMetrics.maximumIconSize, iconSize)
+                        )
+                        .clipShape(.circle)
+                        .padding(.vertical, SettingsRowMetrics.iconLineInset)
+                        .accessibilityHidden(true)
 
-                    Text("Current Version")
-                        .font(.allo(.body))
+                    Text(verbatim: "ORBIT")
+                        .font(.allo(.body, .semibold))
                         .foregroundStyle(Color(.label))
                     Spacer(minLength: 8)
-                    Text(verbatim: model.signer.installedVersion)
+                    Text(verbatim: "v\(model.signer.installedVersion) (\(model.signer.installedBuild))")
                         .font(.allo(.subheadline))
                         .monospacedDigit()
                         .foregroundStyle(Color(.secondaryLabel))

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "configVersion": "2026.12.19-2",
+  "configVersion": "orbit-1.0.0",
   "announcement": {
     "enabled": false,
     "title": "تحديث السرعة الجنونية لبوكي",
@@ -12,7 +12,11 @@
     "instant": true,
     "quickRead": true
   },
-  "strings": {},
+  "strings": {
+    "Message Poki": "راسل ORBIT",
+    "Talk with Poki": "تكلّم مع ORBIT",
+    "How Poki Works": "كيف يشتغل ORBIT"
+  },
   "models": {
     "gemini": [
       {

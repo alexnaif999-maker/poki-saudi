@@ -586,8 +586,8 @@ enum ModelCatalog {
 
     /// Live voice models: for OpenAI and Gemini the built-in defaults plus any models the key's list
     /// discovers; for a custom provider the Realtime models its list names.
-    static let voiceDefault = "gpt-live-1.1"
-    static let voiceRealtime = "gpt-realtime-2.1"
+    static let voiceDefault = "gpt-realtime"
+    static let voiceRealtime = "gpt-4o-realtime-preview"
     static let voiceGeminiDefault = GeminiVoiceAdapter.defaultModel
     static let voiceGeminiFallback = GeminiVoiceAdapter.fallbackModel
 
@@ -595,12 +595,12 @@ enum ModelCatalog {
         switch account {
         case .openai:
             let listed = (storage.defaults.stringArray(forKey: "models.listed.voice") ?? []).filter { $0 != voiceDefault && $0 != voiceRealtime }
-            return [ChatModelChoice(id: voiceDefault, name: "GPT-Live 1.1"), ChatModelChoice(id: voiceRealtime, name: "GPT Realtime 2.1")]
+            return [ChatModelChoice(id: voiceDefault, name: "GPT Realtime"), ChatModelChoice(id: voiceRealtime, name: "GPT-4o Realtime")]
                 + listed.map { ChatModelChoice(id: $0, name: $0) }
         case .gemini:
             let builtIn = [
-                ChatModelChoice(id: voiceGeminiDefault, name: "Gemini 4 Live"),
-                ChatModelChoice(id: voiceGeminiFallback, name: "Gemini 3.8 Live"),
+                ChatModelChoice(id: voiceGeminiDefault, name: "Gemini 2.5 Flash Live Audio"),
+                ChatModelChoice(id: voiceGeminiFallback, name: "Gemini 2.0 Flash Live"),
             ]
             let known = Set(builtIn.map(\.id))
             let listed = (storage.defaults.stringArray(forKey: "models.listed.voice.gemini") ?? []).filter { !known.contains($0) }

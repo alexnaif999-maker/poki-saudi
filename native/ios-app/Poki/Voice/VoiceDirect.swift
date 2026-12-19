@@ -1,4 +1,5 @@
 import AVFoundation
+import NaturalLanguage
 import Foundation
 import Speech
 
@@ -497,7 +498,128 @@ struct OpeningSpeech {
     )
 }
 
-/// Hold to dictate, let go to send to Poki's chat, hear the answer: voice for models without Realtime.
+/// Shared high-clarity speech helper that plays through the active speaker session (never silenced by the
+/// hardware mute switch) and picks the best installed Arabic or matching-language voice automatically.
+@MainActor
+final class OrbitVoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate {
+    static let shared = OrbitVoiceSpeaker()
+    private let synthesizer = AVSpeechSynthesizer()
+    var onFinished: (() -> Void)?
+
+    override init() {
+        super.init()
+        synthesizer.usesApplicationAudioSession = true
+        synthesizer.delegate = self
+    }
+
+    static func containsArabic(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            let v = scalar.value
+            return (0x0600...0x06FF).contains(v)
+                || (0x0750...0x077F).contains(v)
+                || (0x08A0...0x08FF).contains(v)
+                || (0xFB50...0xFDFF).contains(v)
+                || (0xFE70...0xFEFF).contains(v)
+        }
+    }
+
+    static func cleanForSpeech(_ raw: String) -> String {
+        var cleaned = raw
+            .replacingOccurrences(of: "**", with: "")
+            .replacingOccurrences(of: "__", with: "")
+            .replacingOccurrences(of: "`", with: "")
+        cleaned = cleaned.replacingOccurrences(
+            of: #"\[([^\]]+)\]\([^\)]+\)"#,
+            with: "$1",
+            options: .regularExpression
+        )
+        cleaned = cleaned.replacingOccurrences(
+            of: #"https?://\S+"#,
+            with: "",
+            options: .regularExpression
+        )
+        cleaned = cleaned.replacingOccurrences(
+            of: #"(?m)^#+\s*"#,
+            with: "",
+            options: .regularExpression
+        )
+        return cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func bestVoice(for text: String) -> AVSpeechSynthesisVoice? {
+        let voices = AVSpeechSynthesisVoice.speechVoices()
+        if containsArabic(text) {
+            let arabicVoices = voices.filter { $0.language.lowercased().hasPrefix("ar") }
+            if let best = arabicVoices.sorted(by: { lhs, rhs in
+                if lhs.quality.rawValue != rhs.quality.rawValue {
+                    return lhs.quality.rawValue > rhs.quality.rawValue
+                }
+                let lhsSA = lhs.language.lowercased() == "ar-sa" || lhs.language.lowercased() == "ar-001"
+                let rhsSA = rhs.language.lowercased() == "ar-sa" || rhs.language.lowercased() == "ar-001"
+                return lhsSA && !rhsSA
+            }).first {
+                return best
+            }
+            return AVSpeechSynthesisVoice(language: "ar-SA")
+                ?? AVSpeechSynthesisVoice(language: "ar-001")
+                ?? AVSpeechSynthesisVoice(language: "ar")
+        }
+
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        let dominant = recognizer.dominantLanguage?.rawValue
+        let targetPrefix = (dominant ?? AVSpeechSynthesisVoice.currentLanguageCode())
+            .split(separator: "-").first.map(String.init)?.lowercased() ?? "en"
+        let matching = voices.filter { $0.language.lowercased().hasPrefix(targetPrefix) }
+        if let best = matching.sorted(by: { $0.quality.rawValue > $1.quality.rawValue }).first {
+            return best
+        }
+        return AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
+            ?? AVSpeechSynthesisVoice(language: "en-US")
+    }
+
+    static func activatePlaybackAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(
+                .playAndRecord,
+                mode: .spokenAudio,
+                options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP, .duckOthers]
+            )
+            try session.setActive(true)
+        } catch {
+            try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+            try? session.setActive(true)
+        }
+    }
+
+    func speak(_ rawText: String, keepCurrentSession: Bool = false) {
+        let cleaned = Self.cleanForSpeech(rawText)
+        guard !cleaned.isEmpty else {
+            onFinished?()
+            return
+        }
+        synthesizer.stopSpeaking(at: .immediate)
+        if !keepCurrentSession {
+            Self.activatePlaybackAudioSession()
+        }
+        let utterance = AVSpeechUtterance(string: cleaned)
+        utterance.voice = Self.bestVoice(for: cleaned)
+        utterance.rate = 0.51
+        utterance.volume = 1.0
+        synthesizer.speak(utterance)
+    }
+
+    func stop() {
+        synthesizer.stopSpeaking(at: .immediate)
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.onFinished?() }
+    }
+}
+
+/// Hold or speak hands-free to dictate, send to ORBIT's chat, and hear the spoken answer aloud.
 @MainActor
 final class Dictation: NSObject, AVSpeechSynthesizerDelegate {
     private let engine = AVAudioEngine()
@@ -506,20 +628,41 @@ final class Dictation: NSObject, AVSpeechSynthesizerDelegate {
     private let speaker = AVSpeechSynthesizer()
     private let notificationCenter: NotificationCenter
     private var audioObservers: [NSObjectProtocol] = []
+    private var autoEndpointTask: Task<Void, Never>?
     private(set) var heard = ""
+    var autoEndpointEnabled = false
+    var autoEndpointSilence: Duration = .milliseconds(1100)
     var onHeard: ((String) -> Void)?
+    var onAutoEndpoint: (() -> Void)?
     var onSpoken: (() -> Void)?
     var onAudioInterrupted: (() -> Void)?
 
     init(notificationCenter: NotificationCenter = .default) {
         self.notificationCenter = notificationCenter
         super.init()
-        speaker.usesApplicationAudioSession = false
+        speaker.usesApplicationAudioSession = true
         speaker.delegate = self
     }
 
     isolated deinit {
+        autoEndpointTask?.cancel()
         removeAudioObservers()
+    }
+
+    static func preferredRecognizer() -> SFSpeechRecognizer? {
+        if AppLocalization.language.lowercased().hasPrefix("ar") {
+            if let sa = SFSpeechRecognizer(locale: Locale(identifier: "ar-SA")), sa.isAvailable {
+                return sa
+            }
+            if let ar = SFSpeechRecognizer(locale: Locale(identifier: "ar-001")), ar.isAvailable {
+                return ar
+            }
+        }
+        if let current = SFSpeechRecognizer(), current.isAvailable {
+            return current
+        }
+        return SFSpeechRecognizer(locale: Locale(identifier: "ar-SA"))
+            ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     }
 
     static func allowed() async -> Bool {
@@ -528,13 +671,14 @@ final class Dictation: NSObject, AVSpeechSynthesizerDelegate {
         return speech && microphone
     }
 
-    /// A failed network connection's recording stays on this iPhone.
+    /// A failed network connection's recording transcribed locally when available, falling back to standard recognition.
     static func transcribeLocally(_ audio: AVAudioPCMBuffer) async throws -> String {
         guard SFSpeechRecognizer.authorizationStatus() == .authorized,
-              let recognizer = SFSpeechRecognizer(), recognizer.isAvailable,
-              recognizer.supportsOnDeviceRecognition else { return "" }
+              let recognizer = preferredRecognizer(), recognizer.isAvailable else { return "" }
         let request = SFSpeechAudioBufferRecognitionRequest()
-        request.requiresOnDeviceRecognition = true
+        if recognizer.supportsOnDeviceRecognition {
+            request.requiresOnDeviceRecognition = false
+        }
         request.shouldReportPartialResults = false
         let (results, continuation) = AsyncThrowingStream<String, Error>.makeStream()
         let recognition = recognizer.recognitionTask(with: request) { result, error in
@@ -560,16 +704,20 @@ final class Dictation: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     func listen() throws {
+        autoEndpointTask?.cancel()
+        autoEndpointTask = nil
         speaker.stopSpeaking(at: .immediate)
+        OrbitVoiceSpeaker.shared.stop()
         heard = ""
-        guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else { throw VoiceError.realtime(0, AppLocalization.text(LocalizedStringResource("Speech recognition is not available right now."))) }
+        guard let recognizer = Self.preferredRecognizer(), recognizer.isAvailable else {
+            throw VoiceError.realtime(0, AppLocalization.text(LocalizedStringResource("Speech recognition is not available right now.")))
+        }
         let audio = AVAudioSession.sharedInstance()
-        try audio.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
+        try audio.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP])
         try audio.setActive(true)
         observeAudioLifecycle()
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
         self.request = request
         let input = engine.inputNode
         input.removeTap(onBus: 0)
@@ -582,8 +730,26 @@ final class Dictation: NSObject, AVSpeechSynthesizerDelegate {
             throw error
         }
         recognition = Self.recognize(recognizer, request) { [weak self] text in
-            self?.heard = text
-            self?.onHeard?(text)
+            guard let self else { return }
+            self.heard = text
+            self.onHeard?(text)
+            self.scheduleAutoEndpointIfNeeded(for: text)
+        }
+    }
+
+    private func scheduleAutoEndpointIfNeeded(for text: String) {
+        autoEndpointTask?.cancel()
+        autoEndpointTask = nil
+        guard autoEndpointEnabled else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let delay = autoEndpointSilence
+        autoEndpointTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            guard let self, !Task.isCancelled, self.request != nil else { return }
+            let latest = self.heard.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !latest.isEmpty else { return }
+            self.onAutoEndpoint?()
         }
     }
 
@@ -684,24 +850,27 @@ final class Dictation: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     private func stopListening() {
+        autoEndpointTask?.cancel()
+        autoEndpointTask = nil
         removeAudioObservers()
         guard let request else { return }
         self.request = nil
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
         request.endAudio()
-        do {
-            try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            VoiceAudioSessionLog.logSessionDeactivated(source: "dictation", notifyOthers: true)
-        } catch {
-            VoiceAudioSessionLog.logSessionDeactivated(source: "dictation", notifyOthers: true, error: error)
-            AppLog.shared.add("voice", "could not deactivate the dictation audio session: \(error.localizedDescription)")
-        }
     }
 
     func speak(_ text: String) {
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
+        let cleaned = OrbitVoiceSpeaker.cleanForSpeech(text)
+        guard !cleaned.isEmpty else {
+            onSpoken?()
+            return
+        }
+        OrbitVoiceSpeaker.activatePlaybackAudioSession()
+        let utterance = AVSpeechUtterance(string: cleaned)
+        utterance.voice = OrbitVoiceSpeaker.bestVoice(for: cleaned)
+        utterance.rate = 0.51
+        utterance.volume = 1.0
         speaker.speak(utterance)
     }
 

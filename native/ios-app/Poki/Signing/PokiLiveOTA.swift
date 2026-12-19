@@ -87,6 +87,22 @@ struct PokiGitHubOTARelease: Equatable, Sendable {
         }
         return URL(string: "feather://install?url=\(encoded)")
     }
+
+    var trollStoreInstallURL: URL? {
+        guard let ipa = unsignedIPAURL ?? signedIPAURL,
+              let encoded = ipa.absoluteString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
+            return nil
+        }
+        return URL(string: "apple-magnifier://install?url=\(encoded)")
+    }
+
+    var liveContainerInstallURL: URL? {
+        guard let ipa = unsignedIPAURL ?? signedIPAURL,
+              let encoded = ipa.absoluteString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
+            return nil
+        }
+        return URL(string: "livecontainer://install?url=\(encoded)")
+    }
 }
 
 /// Thread-safe lock-protected snapshot of live remote overrides so `AppLocalization`, `ModelKeys`,
@@ -178,6 +194,12 @@ final class PokiLiveOTA {
     private(set) var latestRelease: PokiGitHubOTARelease?
     private(set) var syncingConfig = false
     private(set) var checkingRelease = false
+    private(set) var downloadingIPA = false
+    private(set) var downloadProgress: Double = 0
+    private(set) var downloadedBytes: Int64 = 0
+    private(set) var totalDownloadBytes: Int64 = 0
+    private(set) var downloadedIPAURL: URL?
+    var showingDownloadedIPASheet = false
     private(set) var lastSyncedAt: Date?
     private(set) var lastStatusMessage: String?
     private(set) var lastError: String?
@@ -561,8 +583,9 @@ final class PokiLiveOTA {
                 } else {
                     unsignedURL = unsignedURL ?? url
                 }
-                if name.hasPrefix("Poki-external-") {
+                if name.hasPrefix("ORBIT-external-") || name.hasPrefix("Poki-external-") {
                     let stem = name
+                        .replacingOccurrences(of: "ORBIT-external-", with: "")
                         .replacingOccurrences(of: "Poki-external-", with: "")
                         .replacingOccurrences(of: ".ipa", with: "")
                     if let dash = stem.lastIndex(of: "-") {
@@ -576,11 +599,16 @@ final class PokiLiveOTA {
         guard signedURL != nil || unsignedURL != nil else { return nil }
 
         if parsedVersion.isEmpty {
-            // Parse tag formats like `app-0.5.5-beta.14` or `v0.5.5`
+            // Parse personal ORBIT tag format `orbit-v1.0.0-b9` as well as `app-1.0.0-beta.9` or `v1.0.0`
             let cleaned = tag
+                .replacingOccurrences(of: "orbit-v", with: "")
+                .replacingOccurrences(of: "orbit-", with: "")
                 .replacingOccurrences(of: "app-", with: "")
                 .replacingOccurrences(of: "v", with: "")
-            if let range = cleaned.range(of: "-beta.") {
+            if let range = cleaned.range(of: "-b") {
+                parsedVersion = String(cleaned[..<range.lowerBound])
+                parsedBuild = String(cleaned[range.upperBound...]).replacingOccurrences(of: "eta.", with: "")
+            } else if let range = cleaned.range(of: "-beta.") {
                 parsedVersion = String(cleaned[..<range.lowerBound])
                 parsedBuild = String(cleaned[range.upperBound...])
             } else {
@@ -624,6 +652,107 @@ final class PokiLiveOTA {
         guard let url = cacheFileURL else { return }
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
+
+    /// Downloads the latest `.ipa` directly inside ORBIT with live progress tracking and opens the
+    /// one-tap native install/share sheet without leaving the app for Safari.
+    func downloadLatestIPAInApp() async {
+        guard !downloadingIPA else { return }
+        if latestRelease == nil {
+            await checkGitHubReleases()
+        }
+        guard let release = latestRelease, let ipaURL = release.bestIPAURL, Self.isSafeHTTPSURL(ipaURL) else {
+            lastError = "تعذّر العثور على ملف التحديث المباشر في مستودعك."
+            return
+        }
+
+        // If signed OTA manifest exists, trigger Apple native OTA install immediately while also downloading fallback
+        if let itms = release.itmsInstallURL, UIApplication.shared.canOpenURL(itms) {
+            await UIApplication.shared.open(itms)
+            return
+        }
+
+        downloadingIPA = true
+        downloadProgress = 0.02
+        downloadedBytes = 0
+        totalDownloadBytes = 0
+        lastError = nil
+        lastStatusMessage = "جاري تنزيل تحديث ORBIT v\(release.version) (\(release.build)) داخل التطبيق..."
+        defer { downloadingIPA = false }
+
+        let sessionConfig = URLSessionConfiguration.ephemeral
+        sessionConfig.timeoutIntervalForRequest = 60
+        sessionConfig.timeoutIntervalForResource = 900
+        let session = URLSession(configuration: sessionConfig, delegate: redirectDelegate, delegateQueue: nil)
+        var request = URLRequest(url: ipaURL)
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
+
+        do {
+            let (bytes, response) = try await session.bytes(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                lastError = "تعذّر تنزيل ملف التحديث من GitHub Releases."
+                return
+            }
+            let expected = response.expectedContentLength
+            if expected > 0 { totalDownloadBytes = expected }
+
+            let outDir = FileManager.default.temporaryDirectory.appendingPathComponent("ORBITUpdates", isDirectory: true)
+            try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+            let destURL = outDir.appendingPathComponent("ORBIT-v\(release.version)-b\(release.build).ipa")
+            try? FileManager.default.removeItem(at: destURL)
+            FileManager.default.createFile(atPath: destURL.path, contents: nil)
+            let handle = try FileHandle(forWritingTo: destURL)
+            defer { try? handle.close() }
+
+            var buffer = Data()
+            buffer.reserveCapacity(131_072)
+            var received: Int64 = 0
+            var lastUIUpdate: Int64 = 0
+
+            for try await byte in bytes {
+                buffer.append(byte)
+                if buffer.count >= 65_536 {
+                    try handle.write(contentsOf: buffer)
+                    received += Int64(buffer.count)
+                    buffer.removeAll(keepingCapacity: true)
+                    if received - lastUIUpdate >= 262_144 {
+                        lastUIUpdate = received
+                        downloadedBytes = received
+                        if expected > 0 {
+                            downloadProgress = min(0.99, max(0.03, Double(received) / Double(expected)))
+                        }
+                    }
+                }
+            }
+            if !buffer.isEmpty {
+                try handle.write(contentsOf: buffer)
+                received += Int64(buffer.count)
+                buffer.removeAll()
+            }
+            try handle.close()
+
+            guard received > 1_000_000 else {
+                lastError = "ملف التحديث المنزّل غير مكتمل. حاول مرة ثانية."
+                return
+            }
+            downloadedBytes = received
+            downloadProgress = 1.0
+            downloadedIPAURL = destURL
+            lastStatusMessage = "اكتمل تنزيل تحديث ORBIT v\(release.version) داخل التطبيق! اختر أداة التثبيت أو احفظه."
+            showingDownloadedIPASheet = true
+        } catch {
+            lastError = "انقطع تنزيل التحديث: \(error.localizedDescription)"
+        }
+    }
+}
+
+struct OrbitDownloadedIPASheet: UIViewControllerRepresentable {
+    let fileURL: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
 // MARK: - SwiftUI Settings Section for Live Online Updates & Over-The-Air GitHub Upgrades
@@ -733,38 +862,85 @@ struct PokiLiveOTASection: View {
             if let release = ota.latestRelease {
                 let isNewer = ota.hasNewerBinaryRelease
                 SettingsRow(
-                    title: "GitHub Cloud Build",
+                    title: "إصدار ORBIT السحابي",
                     symbol: isNewer ? "arrow.down.circle.fill" : "checkmark.seal.fill",
                     value: isNewer
-                        ? "\(release.version) (\(release.build))"
-                        : AppLocalization.text("Up to Date"),
+                        ? "تحديث متوفر v\(release.version) (\(release.build))"
+                        : "محدّث (v\(release.version) • \(release.build))",
                     warns: isNewer
                 )
+
+                if ota.downloadingIPA {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("جاري تنزيل التحديث داخل التطبيق...")
+                                .font(.allo(.subheadline, .semibold))
+                            Spacer()
+                            Text(verbatim: "\(Int((ota.downloadProgress * 100).rounded()))%")
+                                .font(.allo(.footnote, .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(Tint.blue)
+                        }
+                        ProgressView(value: ota.downloadProgress)
+                            .tint(Tint.blue)
+                        if ota.totalDownloadBytes > 0 {
+                            let mbDone = Double(ota.downloadedBytes) / 1_048_576.0
+                            let mbTotal = Double(ota.totalDownloadBytes) / 1_048_576.0
+                            Text(verbatim: String(format: "%.1f / %.1f MB", mbDone, mbTotal))
+                                .font(.allo(.caption2))
+                                .monospacedDigit()
+                                .foregroundStyle(Color(.secondaryLabel))
+                        }
+                    }
+                    .padding(.vertical, 4)
+                } else {
+                    Button {
+                        Task { await ota.downloadLatestIPAInApp() }
+                    } label: {
+                        SettingsLabel(
+                            isNewer ? "تنزيل وتثبيت التحديث من داخل التطبيق" : "تنزيل أحدث نسخة IPA داخل التطبيق",
+                            systemImage: "arrow.down.circle.fill"
+                        )
+                    }
+                }
+
+                if let downloaded = ota.downloadedIPAURL, FileManager.default.fileExists(atPath: downloaded.path) {
+                    Button {
+                        ota.showingDownloadedIPASheet = true
+                    } label: {
+                        SettingsLabel("تثبيت التحديث المنزّل الآن (v\(release.version))", systemImage: "checkmark.seal.fill")
+                    }
+                }
 
                 if isNewer {
                     if let itms = release.itmsInstallURL {
                         Link(destination: itms) {
-                            SettingsLabel("Install Update Over-The-Air (No Delete)", systemImage: "icloud.and.arrow.down.fill")
+                            SettingsLabel("تثبيت هوائي مباشر فوق النسخة الحالية", systemImage: "icloud.and.arrow.down.fill")
+                        }
+                    }
+                    if let troll = release.trollStoreInstallURL, canOpen(URL(string: "apple-magnifier://")) {
+                        Link(destination: troll) {
+                            SettingsLabel("تحديث فوري عبر TrollStore", systemImage: "bolt.circle.fill")
                         }
                     }
                     if let sideStore = release.sideStoreInstallURL, canOpen(URL(string: "sidestore://")) {
                         Link(destination: sideStore) {
-                            SettingsLabel("Update In-Place via SideStore", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                            SettingsLabel("تحديث فوري عبر SideStore", systemImage: "arrow.triangle.2.circlepath.circle.fill")
                         }
                     }
                     if let feather = release.featherInstallURL, canOpen(URL(string: "feather://")) {
                         Link(destination: feather) {
-                            SettingsLabel("Update In-Place via Feather", systemImage: "sparkles.rectangle.stack.fill")
+                            SettingsLabel("تحديث فوري عبر Feather", systemImage: "sparkles.rectangle.stack.fill")
+                        }
+                    }
+                    if let liveContainer = release.liveContainerInstallURL, canOpen(URL(string: "livecontainer://")) {
+                        Link(destination: liveContainer) {
+                            SettingsLabel("تحديث فوري عبر LiveContainer", systemImage: "shippingbox.and.arrow.backward.fill")
                         }
                     }
                     if let altStore = release.altStoreInstallURL, canOpen(URL(string: "altstore://")) {
                         Link(destination: altStore) {
-                            SettingsLabel("Update In-Place via AltStore", systemImage: "arrow.down.app.fill")
-                        }
-                    }
-                    if let directIPA = release.bestIPAURL {
-                        Link(destination: directIPA) {
-                            SettingsLabel("Open Direct IPA Update from GitHub", systemImage: "safari")
+                            SettingsLabel("تحديث فوري عبر AltStore", systemImage: "arrow.down.app.fill")
                         }
                     }
                 }
@@ -799,10 +975,16 @@ struct PokiLiveOTASection: View {
             }
             .settingsFooter()
         }
+        .sheet(isPresented: $ota.showingDownloadedIPASheet) {
+            if let fileURL = ota.downloadedIPAURL {
+                OrbitDownloadedIPASheet(fileURL: fileURL)
+                    .presentationDetents([.medium, .large])
+            }
+        }
         .onAppear {
             if repoDraft.isEmpty { repoDraft = ota.effectiveRepo }
             if branchDraft.isEmpty { branchDraft = ota.effectiveBranch }
-            ota.refreshInBackgroundIfDue()
+            Task { await ota.syncAll(manual: false) }
         }
     }
 }

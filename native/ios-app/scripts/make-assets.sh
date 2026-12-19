@@ -8,13 +8,14 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 ICON="$ROOT/docs/images/poki-app-icon.png"
+AVATAR="$ROOT/docs/images/orbit-avatar-512.png"
 COMPOSE="$ROOT/native/ios-runner/branding/compose.swift"
 meta='{"info":{"version":1,"author":"poki"}}'
 
 catalog() { rm -rf "$1"; mkdir -p "$1"; echo "$meta" > "$1/Contents.json"; }
 bear() {
   mkdir -p "$1/Bear.imageset"
-  swift "$COMPOSE" "$ICON" "$1/Bear.imageset/bear@3x.png" 360 1.0
+  if [ -f "$AVATAR" ]; then cp "$AVATAR" "$1/Bear.imageset/bear@3x.png"; else sips -Z 512 "$ICON" --out "$1/Bear.imageset/bear@3x.png" >/dev/null; fi
   echo '{"images":[{"filename":"bear@3x.png","idiom":"universal","scale":"3x"}],"info":{"version":1,"author":"poki"}}' > "$1/Bear.imageset/Contents.json"
 }
 
@@ -28,7 +29,7 @@ echo '{"colors":[{"idiom":"universal","color":{"color-space":"srgb","components"
 bear "$APP"
 # The app icon as a picture for the app's own pages (the conversations' header), small: 64 points at 3x.
 mkdir -p "$APP/PokiIcon.imageset"
-sips -Z 192 "$ICON" --out "$APP/PokiIcon.imageset/icon@3x.png" >/dev/null
+sips -Z 384 "$ICON" --out "$APP/PokiIcon.imageset/icon@3x.png" >/dev/null
 echo '{"images":[{"filename":"icon@3x.png","idiom":"universal","scale":"3x"}],"info":{"version":1,"author":"poki"}}' > "$APP/PokiIcon.imageset/Contents.json"
 # Provider logos (Poki/ProviderIcons, see its README) as vector template images.
 logos() {

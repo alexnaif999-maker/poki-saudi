@@ -26,8 +26,8 @@ settings:
   base:
     POKI_BUNDLE_ID: nz.zheha.poki
     POKI_APP_GROUP: group.nz.zheha.poki
-    POKI_DISPLAY_NAME: Poki
-    MARKETING_VERSION: 0.1.0
+    POKI_DISPLAY_NAME: ORBIT
+    MARKETING_VERSION: 1.0.0
     CURRENT_PROJECT_VERSION: '1'
     SWIFT_VERSION: '5.0'
     OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -solver-expression-time-threshold=120"
@@ -266,7 +266,7 @@ targets:
     info:
       path: PokiWidgets/Info.plist
       properties:
-        CFBundleDisplayName: Poki
+        CFBundleDisplayName: ORBIT
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         PokiAppGroup: $(POKI_APP_GROUP)

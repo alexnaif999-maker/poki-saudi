@@ -1,9 +1,9 @@
-# بناء ونشر الترقية الهوائية التلقائية (OTA) لتطبيق بوكي بدون جهاز Mac عبر GitHub Actions
+# بناء ونشر الترقية الهوائية التلقائية (OTA) لتطبيق ORBIT بدون جهاز Mac عبر GitHub Actions
 # - تعديل ملف ota-config.json في المستودع يحدّث التطبيق أونلاين فوراً بدون تشغيل هذا البناء وبدون IPA جديد!
 # - عند تعديل أي كود أو تشغيل الإجراء يدوياً، يبني هذا السيرفر السحابي (macOS 26 + Xcode 26) ملف الـ IPA تلقائياً،
 #   ويربطه بمستودعك، وينشر إصدار GitHub Release هوائي جاهز للترقية فوق النسخة الحالية بدون حذف التطبيق أو ضياع حساباتك!
 
-name: Build Poki iOS IPA
+name: Build ORBIT iOS IPA
 
 on:
   workflow_dispatch:
@@ -260,11 +260,11 @@ jobs:
           /bin/bash native/ios-app/scripts/package-app.sh \
             "$APP_BUNDLE" \
             "$EDITION" \
-            "out/Poki-Saudi-${VERSION}-unsigned.ipa" \
+            "out/ORBIT-${VERSION}-unsigned.ipa" \
             "$VERSION" \
             "$BUILD"
 
-          cp "out/Poki-Saudi-${VERSION}-unsigned.ipa" "out/Poki-external-${VERSION}-${BUILD}.ipa"
+          cp "out/ORBIT-${VERSION}-unsigned.ipa" "out/ORBIT-external-${VERSION}-${BUILD}.ipa"
 
           python3 native/ios-app/scripts/export-signing.py \
             "$APP_BUNDLE" \
@@ -463,10 +463,10 @@ jobs:
             -exportPath "$RUNNER_TEMP/export"
 
           FOUND_IPA="$(ls "$RUNNER_TEMP"/export/*.ipa | head -1)"
-          cp "$FOUND_IPA" "out/Poki-Saudi-${VERSION}-signed.ipa"
+          cp "$FOUND_IPA" "out/ORBIT-${VERSION}-signed.ipa"
           echo "signed_bundle_id=$SIGNED_APP_BUNDLE_ID" >> "$GITHUB_OUTPUT"
           echo "has_signed=true" >> "$GITHUB_OUTPUT"
-          ls -lh "out/Poki-Saudi-${VERSION}-signed.ipa"
+          ls -lh "out/ORBIT-${VERSION}-signed.ipa"
 
       - name: Clean up temporary signing keychain & profiles
         if: always()
@@ -494,7 +494,7 @@ jobs:
           set -euo pipefail
           VERSION="$(tr -d ' \r\n' < native/ios-app/VERSION)"
           BUILD="${GITHUB_RUN_NUMBER:-1}"
-          TAG="app-${VERSION}-beta.${BUILD}"
+          TAG="orbit-v${VERSION}-b${BUILD}"
 
           (cd out && shasum -a 256 *.ipa | tee SHA256SUMS SHA256SUMS.txt)
 
@@ -504,8 +504,8 @@ jobs:
           repo, version, build, tag, has_signed_str, bundle_id = sys.argv[1:7]
           has_signed = (has_signed_str.lower() == "true")
 
-          signed_name = f"Poki-Saudi-{version}-signed.ipa"
-          unsigned_name = f"Poki-Saudi-{version}-unsigned.ipa"
+          signed_name = f"ORBIT-{version}-signed.ipa"
+          unsigned_name = f"ORBIT-{version}-unsigned.ipa"
           primary_ipa = signed_name if (has_signed and os.path.exists(os.path.join("out", signed_name))) else unsigned_name
           ipa_path = os.path.join("out", primary_ipa)
           ipa_size = os.path.getsize(ipa_path)
@@ -515,18 +515,18 @@ jobs:
           now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
           altstore_feed = {
-              "name": "بوكي — النسخة السعودية",
+              "name": "ORBIT — التحديثات المباشرة",
               "identifier": f"ota.{bundle_id}.source",
-              "subtitle": "تحديثات هوائية تلقائية لتطبيق بوكي بدون حذف النسخة",
-              "description": "مستودع الترقية الهوائية التلقائية لتطبيق بوكي بالعامية السعودية مع ربط Antigravity وChatGPT وClaude.",
+              "subtitle": "تحديثات هوائية تلقائية لتطبيق ORBIT بدون حذف النسخة",
+              "description": "مستودع الترقية الهوائية التلقائية لتطبيق ORBIT بالعامية السعودية مع ربط Antigravity وChatGPT وClaude.",
               "iconURL": icon_url,
               "apps": [
                   {
-                      "name": "Poki",
+                      "name": "ORBIT",
                       "bundleIdentifier": bundle_id,
                       "developerName": repo.split("/")[0],
                       "subtitle": "مساعدك الذكي بالعامية السعودية",
-                      "localizedDescription": "تطبيق بوكي بالعامية السعودية مع التحديث الحي الفوري وربط جمناي عبر Antigravity.",
+                      "localizedDescription": "تطبيق ORBIT بالعامية السعودية مع التحديث الحي الفوري وربط جمناي عبر Antigravity.",
                       "iconURL": icon_url,
                       "tintColor": "#0B0C0E",
                       "versions": [
@@ -561,7 +561,7 @@ jobs:
                               "bundle-identifier": bundle_id,
                               "bundle-version": version,
                               "kind": "software",
-                              "title": "Poki"
+                              "title": "ORBIT"
                           }
                       }
                   ]
@@ -588,11 +588,11 @@ jobs:
           set -euo pipefail
           VERSION="$(tr -d ' \r\n' < native/ios-app/VERSION)"
           BUILD="${GITHUB_RUN_NUMBER:-1}"
-          TAG="app-${VERSION}-beta.${BUILD}"
+          TAG="orbit-v${VERSION}-b${BUILD}"
 
           NOTES_FILE="$RUNNER_TEMP/release-notes.md"
           cat > "$NOTES_FILE" <<EOF
-          ## تحديث بوكي الهوائي التلقائي — الإصدار ${VERSION} (بناء ${BUILD})
+          ## تحديث ORBIT الهوائي التلقائي — الإصدار ${VERSION} (بناء ${BUILD})
           - **ترقية مباشرة فوق النسخة الحالية بدون حذف التطبيق أو ضياع المحادثات والحسابات المربوطة.**
           - **رابط مستودع التحديث التلقائي الدائم (SideStore / AltStore / Feather / ESign):**
             \`https://github.com/${REPO}/releases/download/ota-latest/altstore-source.json\`
@@ -612,7 +612,7 @@ jobs:
             gh release create "$TAG" "${ASSETS[@]}" \
               --repo "$REPO" \
               --target "$GITHUB_SHA" \
-              --title "Poki Saudi ${VERSION} (${BUILD})" \
+              --title "ORBIT v${VERSION} (Build ${BUILD})" \
               --notes-file "$NOTES_FILE" \
               --prerelease
             REL_STATUS=$?
@@ -638,8 +638,8 @@ jobs:
             gh release create "ota-latest" "${FEED_ASSETS[@]}" \
               --repo "$REPO" \
               --target "$GITHUB_SHA" \
-              --title "Poki Live OTA Feed" \
-              --notes "روابط الترقية الهوائية الثابتة لتطبيق بوكي" \
+              --title "ORBIT Live OTA Feed" \
+              --notes "روابط الترقية الهوائية الثابتة لتطبيق ORBIT" \
               --prerelease || true
           fi
           set -e

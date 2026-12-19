@@ -24,36 +24,14 @@ struct BlinkingFace: View {
     @State private var hop = 0
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            if let eyes = BearEyes.table[mood], !reduceMotion, let lids = BearEyes.lids(mood), let face = PokiMood.cutout(mood, small: true) {
-                Image(uiImage: lids).resizable().interpolation(.high)
-                ForEach(eyes.indices, id: \.self) { i in
-                    let eye = eyes[i]
-                    Image(uiImage: face).resizable().interpolation(.high)
-                        .frame(width: side, height: side)
-                        .mask(alignment: .topLeading) {
-                            Ellipse().frame(width: eye.width * side, height: eye.height * side)
-                                .offset(x: eye.minX * side, y: eye.minY * side)
-                        }
-                        // The lids close toward the lower part of the eye, as the sleeping face's do.
-                        .modifier(EyeShut(shut: shut, anchor: UnitPoint(x: eye.midX, y: eye.minY + eye.height * 0.62)))
-                }
-            } else if let face = PokiMood.cutout(mood, small: true) {
-                Image(uiImage: face).resizable().interpolation(.high)
-            }
-        }
-        .frame(width: side, height: side)
-        // A new face is just there: no animation around it may fade it in late.
-        .animation(nil, value: mood)
-        .keyframeAnimator(initialValue: 1.0, trigger: hop) { content, scale in
-            content.scaleEffect(scale, anchor: .bottom)
-        } keyframes: { _ in
-            CubicKeyframe(0.9, duration: 0.09)
-            SpringKeyframe(1.0, duration: 0.4, spring: .bouncy(duration: 0.4, extraBounce: 0.2))
-        }
-        .onChange(of: mood) { if !reduceMotion { hop += 1 } }
-        .task(id: reduceMotion || covered || scenePhase != .active) { await blink() }
-        .accessibilityHidden(true)
+        Image("Bear")
+            .resizable()
+            .interpolation(.high)
+            .antialiased(true)
+            .scaledToFill()
+            .frame(width: side, height: side)
+            .clipped()
+            .accessibilityHidden(true)
     }
 
     /// Blinks until the view goes or the drawer opens over it: every 2.5 to 5.5 seconds, one time in

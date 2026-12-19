@@ -1297,7 +1297,7 @@ final class VoiceModel {
         if fastVoiceEnabled {
             return ModelKeys.hasUsableKey(in: storage) || rehearsing
         }
-        return usesChatGPTSubscription || VoiceDirect.apiKey(in: storage) != nil || bridge != nil || rehearsing
+        return usesChatGPTSubscription || VoiceDirect.apiKey(in: storage) != nil || bridge != nil || VoiceDirect.canDictate(in: storage) || rehearsing
     }
 
     var usesChatGPTSubscription: Bool {
@@ -2743,16 +2743,32 @@ final class VoiceModel {
 
     private func bindDictation(_ dictation: Dictation) {
         self.dictation = dictation
+        dictation.autoEndpointEnabled = true
         dictation.onHeard = { [weak self, weak dictation] text in
             guard let self, let dictation, self.dictation === dictation, self.phase == .hearing else { return }
             if self.dictationDraftLine, self.lines.last?.role == .you { self.lines.removeLast() }
             self.lines.append(VoiceLine(role: .you, text: text))
             self.dictationDraftLine = true
         }
+        dictation.onAutoEndpoint = { [weak self, weak dictation] in
+            guard let self, let dictation, self.dictation === dictation, self.phase == .hearing else { return }
+            self.finishDictation(dictation, read: dictation.finish)
+        }
         dictation.onSpoken = { [weak self, weak dictation] in
             guard let self, let dictation, self.dictation === dictation, self.phase == .speaking else { return }
-            self.phase = .listening
-            if self.inBackground { self.stop() }
+            if self.inBackground {
+                self.phase = .listening
+                self.stop()
+                return
+            }
+            do {
+                try dictation.listen()
+                self.holdingMicrophone = true
+                self.phase = .hearing
+            } catch {
+                self.holdingMicrophone = false
+                self.phase = .listening
+            }
         }
         dictation.onAudioInterrupted = { [weak self, weak dictation] in
             guard let self, let dictation, self.dictation === dictation else { return }
@@ -6379,8 +6395,15 @@ extension VoiceModel {
                 }
                 if case .failed(let reason) = outcome {
                     self.fastVoiceLiveCaption = reason
+                    if !self.muted && !self.quietMode {
+                        OrbitVoiceSpeaker.shared.speak(reason, keepCurrentSession: true)
+                    }
                 } else {
                     self.fastVoiceLiveCaption = nil
+                    if !self.muted && !self.quietMode {
+                        let doneWord = AppLocalization.language.lowercased().hasPrefix("ar") ? "تم" : "Done"
+                        OrbitVoiceSpeaker.shared.speak(doneWord, keepCurrentSession: true)
+                    }
                 }
                 self.fastVoiceStatus = .listening
                 self.phase = .listening
@@ -6556,6 +6579,8 @@ extension VoiceModel {
         fastVoiceTask = nil
         fastVoiceActions?.cancel()
         fastVoiceActions = nil
+        OrbitVoiceSpeaker.shared.stop()
+        OrbitVoiceSpeaker.shared.stop()
         fastVoiceAudio?.stop()
         fastVoiceAudio = nil
         fastVoiceStatus = nil

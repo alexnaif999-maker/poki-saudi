@@ -28,7 +28,7 @@ struct WhatsNewItem: Equatable, Identifiable {
     let summary: WhatsNewText
 }
 
-/// The release notes for one Poki version, shared between the post-update popup and Settings > About.
+/// The release notes for one ORBIT version, shared between the post-update popup and Settings > About.
 struct WhatsNewRelease: Equatable, Identifiable {
     var id: String { version }
     let version: String
@@ -38,7 +38,7 @@ struct WhatsNewRelease: Equatable, Identifiable {
 /// Single source of truth for What's New content in Saudi Colloquial Arabic.
 enum WhatsNewCatalog {
     static let current = WhatsNewRelease(
-        version: "0.5.5",
+        version: "1.0.0",
         items: [
             WhatsNewItem(
                 id: "antigravity-oauth-accounts",
@@ -74,7 +74,7 @@ enum WhatsNewCatalog {
                 id: "memory-and-skills",
                 symbol: "bookmark.fill",
                 title: WhatsNewText("ذاكرة ومهارات تتعلّم من أسلوبك"),
-                summary: WhatsNewText("بطاقات المهام تعرض لك الذكريات والمهارات اللي استخدمها بوكي عشان ينجز شغلك أسرع كل مرة.")
+                summary: WhatsNewText("بطاقات المهام تعرض لك الذكريات والمهارات اللي استخدمها ORBIT عشان ينجز شغلك أسرع كل مرة.")
             ),
         ]
     )
@@ -295,7 +295,7 @@ struct WhatsNewView: View {
                 )
                 .frame(width: 112, height: 112)
 
-                if let image = PokiMood.cutout(.ready, small: true) {
+                if let image = ORBITMood.cutout(.ready, small: true) {
                     Image(uiImage: image)
                         .resizable()
                         .interpolation(.high)
@@ -326,7 +326,7 @@ struct WhatsNewView: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("whatsNew.title")
 
-                Text(verbatim: "بوكي \(release.version)")
+                Text(verbatim: "ORBIT \(release.version)")
                     .font(.allo(.footnote, .semibold))
                     .monospacedDigit()
                     .foregroundStyle(Tint.blueText)
