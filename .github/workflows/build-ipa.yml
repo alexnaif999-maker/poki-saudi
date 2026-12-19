@@ -31,6 +31,15 @@ on:
         required: false
         default: true
         type: boolean
+      runner:
+        description: "خادم البناء السحابي (macos-15 الأسرع توفراً مع Xcode 26 المستقر)"
+        required: false
+        default: "macos-15"
+        type: choice
+        options:
+          - macos-15
+          - macos-15-intel
+          - macos-26
   push:
     branches:
       - main
@@ -48,8 +57,8 @@ permissions:
 
 jobs:
   build-ipa:
-    name: Build & Publish Poki OTA IPA (macOS 26 Cloud Runner)
-    runs-on: macos-26
+    name: Build & Publish Poki OTA IPA (macOS Cloud Runner)
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 90
 
     steps:
