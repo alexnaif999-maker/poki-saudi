@@ -137,7 +137,7 @@ jobs:
 
       - name: Restore PokiLauncher Rust cache
         id: cache-launcher
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -147,7 +147,7 @@ jobs:
 
       - name: Restore Codex Voice Rust cache
         id: cache-voice
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             build/codex-voice/aarch64-apple-ios/target/aarch64-apple-ios/release/libpoki_codex_voice.a
@@ -155,6 +155,7 @@ jobs:
           key: ${{ steps.cache-keys.outputs.voice }}
 
       - name: Build PokiLauncher static library (aarch64-apple-ios)
+        id: build-launcher
         if: steps.cache-launcher.outputs.cache-hit != 'true'
         shell: bash
         env:
@@ -167,7 +168,17 @@ jobs:
           cargo build --release --locked --target aarch64-apple-ios --manifest-path native/launcher/Cargo.toml
           ls -lh native/launcher/target/aarch64-apple-ios/release/libpoki_launcher.a
 
+      - name: Save PokiLauncher Rust cache immediately
+        if: steps.cache-launcher.outputs.cache-hit != 'true' && steps.build-launcher.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            native/launcher/target
+          key: ${{ steps.cache-keys.outputs.launcher }}
+
       - name: Build Codex Voice static library (aarch64-apple-ios)
+        id: build-voice
         if: steps.cache-voice.outputs.cache-hit != 'true'
         shell: bash
         run: |
@@ -177,6 +188,15 @@ jobs:
             /bin/bash native/codex-voice/build.sh build aarch64-apple-ios
             ls -lh build/codex-voice/aarch64-apple-ios/target/aarch64-apple-ios/release/libpoki_codex_voice.a
           fi
+
+      - name: Save Codex Voice Rust cache immediately
+        if: steps.cache-voice.outputs.cache-hit != 'true' && steps.build-voice.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/codex-voice/aarch64-apple-ios/target/aarch64-apple-ios/release/libpoki_codex_voice.a
+            build/codex-voice/aarch64-apple-ios/target/aarch64-apple-ios/release/libpoki_codex_voice.a.sha256
+          key: ${{ steps.cache-keys.outputs.voice }}
 
       - name: Generate Asset Catalogs & Xcode Projects
         shell: bash

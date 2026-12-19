@@ -13,9 +13,12 @@ packages:
   PiSwift:
     url: https://github.com/xibbon/PiSwift.git
     revision: 13f157d78ec2eb1ed95d5623518ec92f8aaf7ef0
+  MLXSwift:
+    url: https://github.com/ml-explore/mlx-swift
+    exactVersion: 0.31.4
   MLXSwiftLM:
     url: https://github.com/ml-explore/mlx-swift-lm.git
-    minorVersion: 3.32.3
+    exactVersion: 3.31.4
   SwiftTransformers:
     url: https://github.com/huggingface/swift-transformers.git
     from: 1.3.0
@@ -180,6 +183,8 @@ targets:
       product: PiSwiftAgent
     - package: PiSwift
       product: PiSwiftAI
+    - package: MLXSwift
+      product: MLX
     - package: MLXSwiftLM
       product: MLXLLM
     - package: MLXSwiftLM
