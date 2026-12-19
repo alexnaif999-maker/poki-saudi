@@ -2309,6 +2309,9 @@ final class AppModel {
             retriedLocalDDIOnLoopback = false
             log.add("loopback", "dropped: 10.7.0.1 stopped answering (\(loopback.state)); the runner cannot survive this")
         } else if !wasWorking, loopback.isWorking {
+            handshakeRetryCount = 0
+            handshakeRetryTask?.cancel()
+            handshakeRetryTask = nil
             let wasSilent = servicesSilent
             servicesSilent = false
             let recovered = old != .checking || loopbackDropped || hasStaleLoopbackFailure
@@ -2370,6 +2373,8 @@ final class AppModel {
         return status.coreState
     }
     private static let clock: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm:ss"; return f }()
+    private var handshakeRetryCount = 0
+    private var handshakeRetryTask: Task<Void, Never>?
 
     func runnerChanged(_ status: RunnerStatus) {
         if status != runner { log.add("runner", "\(status.state)\(status.detail.map { ": \($0)" } ?? "")\(status.state == "failed" && runner.state != "failed" ? " [\(networkNote)]" : "")") }
@@ -2386,6 +2391,9 @@ final class AppModel {
             // setup steps stay as they were until the session opens (warmInProcess).
             log.add("runner", "the loopback did not answer; using the mounted developer disk image")
         case "launching", "running":
+            handshakeRetryCount = 0
+            handshakeRetryTask?.cancel()
+            handshakeRetryTask = nil
             // The phone accepted the pairing.
             if pairingTrouble != nil { log.add("pairing", "accepted again") }
             pairingTrouble = nil
@@ -2400,6 +2408,20 @@ final class AppModel {
             if status.state == "running", automationPath == .runner { automationStarted() }
             if status.state == "launching", runner.state != "launching" { launchingSince = Date() }
         case "failed" where status.code == "handshake":
+            if loopback.isWorking, sessionOn, !runnerPaused, handshakeRetryCount < 2 {
+                handshakeRetryCount += 1
+                let attempt = handshakeRetryCount
+                log.add("runner", "transient handshake drop over working loopback; auto-retrying (\(attempt)/2)")
+                runner = RunnerStatus(state: "connecting")
+                host.update(runner: coreState(of: runner))
+                handshakeRetryTask?.cancel()
+                handshakeRetryTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(1500))
+                    guard let self, !Task.isCancelled, self.sessionOn, !self.runnerPaused, self.loopback.isWorking else { return }
+                    self.launcher.restart()
+                }
+                return
+            }
             servicesSilent = true
         case "failed" where status.code == "pairing":
             if pairingTrouble == nil { log.add("pairing", "refused: \(status.detail ?? "")") }
@@ -2428,6 +2450,7 @@ final class AppModel {
         host.update(runner: coreState(of: status))
         // Readiness can satisfy an outstanding phone step; preparation alone leaves it idle.
         if status.state == "running" {
+            AttentionNotice.clear()
             diskImage.refreshAvailability()
             warmInProcess("the launcher is ready")
         }

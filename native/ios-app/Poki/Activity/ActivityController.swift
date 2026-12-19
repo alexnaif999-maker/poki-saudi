@@ -381,7 +381,10 @@ final class ActivityController {
         // Something needs the person and there is no Live Activity to pop up: a banner instead (an
         // approval and a pairing code have their own).
         if let banner = attention, activity == nil {
-            AttentionNotice.post(title: banner.title, body: banner.body)
+            let suppressForegroundProblem = state.phase == .problem && UIApplication.shared.applicationState == .active
+            if !suppressForegroundProblem {
+                AttentionNotice.post(title: banner.title, body: banner.body)
+            }
         }
         attention = nil
         if state.handoff == nil, state.question == nil, state.phase != .problem, old.handoff != nil || old.question != nil || old.phase == .problem { AttentionNotice.clear() }
