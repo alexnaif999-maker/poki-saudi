@@ -293,13 +293,10 @@ struct ChatTopBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Taps on New Conversation on the home page, for a light tap in the hand.
     @State private var homeTaps = 0
-    @State private var autoSpeakOn = OrbitVoiceSpeaker.autoSpeakChatReplies
-    @State private var speakerActive = OrbitVoiceSpeaker.shared.isSpeaking
-    @State private var liveGameOn = SpeedOptions.liveGameMode
 
     var body: some View {
         ZStack(alignment: .top) {
-            HStack(spacing: 8) {
+            HStack {
                 if let openThreads {
                     Button(action: openThreads) { glyph("line.3.horizontal") }
                         .buttonStyle(.plain)
@@ -310,41 +307,7 @@ struct ChatTopBar: View {
                             Label("Conversations", systemImage: "line.3.horizontal")
                         }
                 }
-                Spacer(minLength: 8)
-                Button {
-                    homeTaps += 1
-                    let next = !SpeedOptions.liveGameMode
-                    SpeedOptions.liveGameMode = next
-                    liveGameOn = next
-                } label: {
-                    Image(systemName: liveGameOn ? "gamecontroller.fill" : "gamecontroller")
-                        .font(.allo(.callout, .semibold))
-                        .foregroundStyle(liveGameOn ? Color.orange : Color(.secondaryLabel))
-                        .frame(width: sizes.button, height: sizes.button)
-                }
-                .buttonStyle(.plain)
-                .glassSurface(in: Circle(), interactive: true)
-                .accessibilityLabel(Text(liveGameOn ? "وضع اللعب والمشاهدة المباشرة مفعّل" : "تفعيل وضع اللعب والمشاهدة المباشرة"))
-                .accessibilityIdentifier("home.liveGameMode")
-                Button {
-                    homeTaps += 1
-                    if OrbitVoiceSpeaker.shared.isSpeaking {
-                        OrbitVoiceSpeaker.shared.stop()
-                    } else {
-                        let next = !OrbitVoiceSpeaker.autoSpeakChatReplies
-                        OrbitVoiceSpeaker.autoSpeakChatReplies = next
-                        autoSpeakOn = next
-                    }
-                } label: {
-                    Image(systemName: speakerActive ? "waveform.circle.fill" : (autoSpeakOn ? "speaker.wave.2.fill" : "speaker.slash.fill"))
-                        .font(.allo(.callout, .semibold))
-                        .foregroundStyle(speakerActive ? Color.accentColor : (autoSpeakOn ? Color(.label) : Color(.secondaryLabel)))
-                        .frame(width: sizes.button, height: sizes.button)
-                }
-                .buttonStyle(.plain)
-                .glassSurface(in: Circle(), interactive: true)
-                .accessibilityLabel(Text(autoSpeakOn ? "نطق ردود النموذج مفعّل" : "نطق ردود النموذج متوقف"))
-                .accessibilityIdentifier("home.autoSpeak")
+                Spacer()
                 Button {
                     homeTaps += 1
                     newConversation()
@@ -361,19 +324,11 @@ struct ChatTopBar: View {
                 }
             }
             .padding(.top, (sizes.avatar - sizes.button) / 2)
-            .onReceive(NotificationCenter.default.publisher(for: OrbitVoiceSpeaker.stateChanged)) { _ in
-                autoSpeakOn = OrbitVoiceSpeaker.autoSpeakChatReplies
-                speakerActive = OrbitVoiceSpeaker.shared.isSpeaking
-            }
-            .onReceive(NotificationCenter.default.publisher(for: SpeedOptions.stateChanged)) { _ in
-                liveGameOn = SpeedOptions.liveGameMode
-            }
             PokiHead(status: status, home: home, openModel: openModel, openDetails: openDetails,
                      openCustomization: openCustomization)
                 .allowsHitTesting(!home)
                 .accessibilityHidden(home)
-                .padding(.leading, sizes.button + 10)
-                .padding(.trailing, sizes.button * 3 + 26)
+                .padding(.horizontal, sizes.button + 12)
         }
         .glassGroup()
         .padding(.horizontal, 16).padding(.top, 2).padding(.bottom, 4)

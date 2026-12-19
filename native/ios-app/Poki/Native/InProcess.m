@@ -1263,7 +1263,12 @@ static BOOL PKStealthScreenEnabled(void) {
     [_stealthLock unlock];
 }
 
+- (BOOL)hasAuthorizedSession {
+    return [_sessions hasAuthorizedThisLaunch];
+}
+
 - (void)reopenQuietReadSessionIfClosed {
+    if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 27) return;
     if (!PKStealthScreenEnabled() || ![_sessions hasAuthorizedThisLaunch]) return;
     if (self.hasSelectedPane || self.hasDuoCompanionTask) return;
     NSError *quietErr = nil;
@@ -1735,7 +1740,8 @@ static BOOL PKSameWorkspace(PKWorkspace *a, PKWorkspace *b) {
     NSError *error;
     NSTimeInterval started = NSProcessInfo.processInfo.systemUptime;
     id session = nil;
-    BOOL quietOpen = PKStealthScreenEnabled() && [_sessions hasAuthorizedThisLaunch] && !self.hasSelectedPane && !self.hasDuoCompanionTask;
+    BOOL quietOpen = (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27) &&
+                     PKStealthScreenEnabled() && [_sessions hasAuthorizedThisLaunch] && !self.hasSelectedPane && !self.hasDuoCompanionTask;
     @try {
         session = quietOpen ? [_sessions openWithoutAutomation:&error] : [_sessions prepare:&error];
     } @catch (NSException *exception) {
@@ -1753,7 +1759,6 @@ static BOOL PKSameWorkspace(PKWorkspace *a, PKWorkspace *b) {
     double warm = 0;
     NSString *unreadable = [self unreadableReason:generation warm:&warm];
     if (unreadable && quietOpen) {
-        // Fallback: enable once if quiet open could not warm accessibility on this OS build.
         session = [_sessions prepare:&error];
         generation = _sessions.generation;
         unreadable = session ? [self unreadableReason:generation warm:&warm] : (error.localizedDescription ?: @"no_session");
@@ -1999,29 +2004,11 @@ static BOOL PKSameWorkspace(PKWorkspace *a, PKWorkspace *b) {
                     return [PKOutcome delivery:PKDeliveryNotSent code:@"outside_target_pane" detail:nil];
     }
     [self forgetFrontKeepingControls:!check];
-    BOOL canTryQuietTouch = (!session && PKStealthScreenEnabled() && [_sessions hasAuthorizedThisLaunch] &&
-                             !workspace && !companionTask && !geometry.routesDisplay && !lockDisplay && _quietTouchState >= 0);
-    BOOL usedStealthPulse = NO;
-    BOOL usedQuietTouchProbe = NO;
-    if (!canTryQuietTouch) {
-        [self beginInputStealthPulse];
-        usedStealthPulse = YES;
-    }
+    [self beginInputStealthPulse];
     @try {
     if (!session) {
         PKOutcome *refused;
-        if (canTryQuietTouch) {
-            session = [self currentForRead:&generation outcome:&refused];
-            if (session) {
-                usedQuietTouchProbe = YES;
-            } else {
-                [self beginInputStealthPulse];
-                usedStealthPulse = YES;
-                session = [self current:&generation outcome:&refused];
-            }
-        } else {
-            session = [self current:&generation outcome:&refused];
-        }
+        session = [self current:&generation outcome:&refused];
         if (!session) return refused;
     }
     Class pathClass = NSClassFromString(@"XCPointerEventPath");
@@ -2120,23 +2107,12 @@ static BOOL PKSameWorkspace(PKWorkspace *a, PKWorkspace *b) {
     }];
     [context markDispatched];
     PKOutcome *outcome = [self await:context timeout:timeout started:started generation:generation];
-    if (usedQuietTouchProbe) {
-        if (outcome.delivery == PKDeliverySent) {
-            _quietTouchState = 1;
-        } else if (outcome.delivery == PKDeliveryNotSent) {
-            // This iOS build requires Automation Mode enabled during touch synthesis; mark -1 and retry immediately with pulse!
-            _quietTouchState = -1;
-            return [self touch:fingers timeout:timeout geometry:geometry session:nil generation:0 lockDisplay:lockDisplay check:check];
-        }
-    }
     if ((workspace || companionTask) &&
         (workspace != self.selectedWorkspace || companionTask != self.duoCompanionTask || !PKSameDisplay(geometry, self.displayGeometry)))
         return [PKOutcome delivery:PKDeliveryUnknown code:@"split_view_changed_after_dispatch" detail:@"verify where the gesture landed"];
     return outcome;
     } @finally {
-        if (usedStealthPulse) {
-            [self endInputStealthPulse];
-        }
+        [self endInputStealthPulse];
     }
 }
 
@@ -3817,33 +3793,18 @@ static NSString *PKDaemonReply(NSTimeInterval seconds, void (^send)(void (^)(NSE
     }
     [self forgetFront];
     @synchronized (self) { _targetOrientationSampledAt = 0; }
-    BOOL usedPulse = NO;
+    [self beginInputStealthPulse];
+    BOOL usedPulse = YES;
     @try {
         PKOutcome *refused;
         uint64_t generation = 0;
-        id session = [self currentForRead:&generation outcome:&refused];
-        if (!session) {
-            [self beginInputStealthPulse];
-            usedPulse = YES;
-            session = [self current:&generation outcome:&refused];
-        }
+        id session = [self current:&generation outcome:&refused];
         if (!session) return refused.code ?: @"no_session";
-        id __block proxy = [session daemonProxy];
+        id proxy = [session daemonProxy];
         BOOL launch = [action isEqualToString:@"launch"], activate = [action isEqualToString:@"activate"];
         if (!launch && !activate && ![action isEqualToString:@"terminate"]) return @"unknown_action";
         if (!launch && !activate) {
-            NSString *termErr = PKDaemonReply(15, ^(void (^reply)(NSError *)) { [proxy _XCT_terminateApplicationWithBundleID:bundle completion:reply]; });
-            if (termErr && !usedPulse) {
-                [self beginInputStealthPulse];
-                usedPulse = YES;
-                uint64_t g2 = 0;
-                id s2 = [self current:&g2 outcome:NULL];
-                if (s2) {
-                    proxy = [s2 daemonProxy];
-                    termErr = PKDaemonReply(15, ^(void (^reply)(NSError *)) { [proxy _XCT_terminateApplicationWithBundleID:bundle completion:reply]; });
-                }
-            }
-            return termErr;
+            return PKDaemonReply(15, ^(void (^reply)(NSError *)) { [proxy _XCT_terminateApplicationWithBundleID:bundle completion:reply]; });
         }
         BOOL (^inFront)(NSTimeInterval) = ^BOOL(NSTimeInterval seconds) {
             NSDate *by = [NSDate dateWithTimeIntervalSinceNow:seconds];
@@ -3866,22 +3827,16 @@ static NSString *PKDaemonReply(NSTimeInterval seconds, void (^send)(void (^)(NSE
             [NSThread sleepForTimeInterval:0.05];
         }
         for (int attempt = 0; attempt < 2; attempt++) {
-            NSString *code = PKDaemonReply(30, ^(void (^reply)(NSError *)) {
-                [proxy _XCT_launchApplicationWithBundleID:bundle arguments:@[] environment:@{} completion:reply];
-            });
-            if (code && !usedPulse) {
+            if (!usedPulse) {
                 [self beginInputStealthPulse];
                 usedPulse = YES;
                 uint64_t g2 = 0;
                 id s2 = [self current:&g2 outcome:NULL];
-                if (s2) {
-                    proxy = [s2 daemonProxy];
-                    code = PKDaemonReply(30, ^(void (^reply)(NSError *)) {
-                        [proxy _XCT_launchApplicationWithBundleID:bundle arguments:@[] environment:@{} completion:reply];
-                    });
-                }
+                if (s2) proxy = [s2 daemonProxy];
             }
-            // Drop any enabled Automation Mode BEFORE waiting up to 5-10 s for the app to come to front!
+            NSString *code = PKDaemonReply(30, ^(void (^reply)(NSError *)) {
+                [proxy _XCT_launchApplicationWithBundleID:bundle arguments:@[] environment:@{} completion:reply];
+            });
             if (usedPulse) {
                 [self endInputStealthPulse];
                 usedPulse = NO;

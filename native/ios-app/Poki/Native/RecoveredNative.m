@@ -385,10 +385,10 @@ static NSArray<NSString *> *SRSelectorsWith(Class cls, NSString *part) {
         [_lifecycleLock unlock];
         if (!active) return YES;
         if ([self disableAutomationOnSessionLocked:session]) return YES;
-        // Fallback across ALL iOS versions (18..27+): when in-place disableAutomationMode is unavailable
-        // or unanswered, invalidating the owned connection makes testmanagerd run disableAutomationModeForClient:
-        // immediately, clearing SpringBoard's dark dimming curtain + "Automation Running" text with no re-auth.
-        return [self close];
+        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27) {
+            return [self close];
+        }
+        return NO;
     } @finally {
         [_prepareLock unlock];
     }
@@ -404,8 +404,11 @@ static NSArray<NSString *> *SRSelectorsWith(Class cls, NSString *part) {
         [_lifecycleLock unlock];
         if (!active) return NO;
         if ([self disableAutomationOnSessionLocked:session]) return YES;
-        if (stillIdle && !stillIdle()) return NO;
-        return [self close];
+        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27) {
+            if (stillIdle && !stillIdle()) return NO;
+            return [self close];
+        }
+        return NO;
     } @finally {
         [_prepareLock unlock];
     }

@@ -102,6 +102,8 @@ struct PokiMenu<Face: View>: View {
             .sensoryFeedback(.selection, trigger: model.approvalMode)
             .sensoryFeedback(.selection, trigger: modelVersion)
             .onReceive(NotificationCenter.default.publisher(for: ModelKeys.changed)) { _ in modelVersion += 1 }
+            .onReceive(NotificationCenter.default.publisher(for: OrbitVoiceSpeaker.stateChanged)) { _ in modelVersion += 1 }
+            .onReceive(NotificationCenter.default.publisher(for: SpeedOptions.stateChanged)) { _ in modelVersion += 1 }
     }
 
     /// The menu opens: the bear answers the tap, and the hint that Poki has a menu is done.
@@ -188,6 +190,33 @@ struct PokiMenu<Face: View>: View {
         )
         approvalsMenu.accessibilityIdentifier = "status.approvals"
         primaryItems.append(approvalsMenu)
+
+        let speakingNow = OrbitVoiceSpeaker.shared.isSpeaking
+        let autoSpeakOn = OrbitVoiceSpeaker.autoSpeakChatReplies
+        let voiceToggle = UIAction(
+            title: speakingNow ? "إيقاف النطق الصوتي الآن" : "نطق ردود النموذج تلقائياً",
+            image: UIImage(systemName: speakingNow ? "waveform.circle.fill" : (autoSpeakOn ? "speaker.wave.2.fill" : "speaker.slash.fill")),
+            state: autoSpeakOn ? .on : .off
+        ) { _ in
+            if OrbitVoiceSpeaker.shared.isSpeaking {
+                OrbitVoiceSpeaker.shared.stop()
+            } else {
+                OrbitVoiceSpeaker.autoSpeakChatReplies.toggle()
+            }
+        }
+        voiceToggle.accessibilityIdentifier = "status.autoSpeak"
+        primaryItems.append(voiceToggle)
+
+        let gameOn = SpeedOptions.liveGameMode
+        let gameToggle = UIAction(
+            title: "وضع اللعب والمشاهدة المباشرة ⚡",
+            image: UIImage(systemName: gameOn ? "gamecontroller.fill" : "gamecontroller"),
+            state: gameOn ? .on : .off
+        ) { _ in
+            SpeedOptions.liveGameMode.toggle()
+        }
+        gameToggle.accessibilityIdentifier = "status.liveGameMode"
+        primaryItems.append(gameToggle)
 
         if let openCustomization {
             let outfits = UIAction(

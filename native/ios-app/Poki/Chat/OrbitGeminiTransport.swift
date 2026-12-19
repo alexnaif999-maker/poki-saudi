@@ -137,7 +137,7 @@ enum OrbitGeminiTransport {
         return false
     }
 
-    nonisolated private static func sanitizeInnerRequest(_ inner: inout [String: Any], modelID: String) {
+    nonisolated private static func sanitizeInnerRequest(_ inner: inout [String: Any], modelID: String, isCloudCode: Bool) {
         let lowerModel = modelID.lowercased()
         let isClaude = lowerModel.hasPrefix("claude-")
 
@@ -165,7 +165,7 @@ enum OrbitGeminiTransport {
                             // - Open-object tools (`do` with `actions.items = {type: "object"}`) use `parametersJsonSchema`
                             //   (`google.protobuf.Value`), avoiding `Schema` proto's non-empty OBJECT properties rule.
                             // - Standard structured tools (`look`, `report_plan`, `finish_task`, etc.) use `parameters`.
-                            if containsOpenEmptyObject(cleaned, isRoot: true) {
+                            if !isCloudCode && containsOpenEmptyObject(cleaned, isRoot: true) {
                                 decl["parametersJsonSchema"] = cleaned
                             } else {
                                 decl["parameters"] = cleaned
@@ -213,13 +213,14 @@ enum OrbitGeminiTransport {
               var root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             return snapshot
         }
-        if isCloudCode || root["request"] is [String: Any] {
+        let cloudWrapped = isCloudCode || (root["request"] is [String: Any])
+        if cloudWrapped {
             if var req = root["request"] as? [String: Any] {
-                sanitizeInnerRequest(&req, modelID: modelID)
+                sanitizeInnerRequest(&req, modelID: modelID, isCloudCode: true)
                 root["request"] = req
             }
         } else {
-            sanitizeInnerRequest(&root, modelID: modelID)
+            sanitizeInnerRequest(&root, modelID: modelID, isCloudCode: false)
         }
         guard let outData = try? JSONSerialization.data(withJSONObject: root) else {
             return snapshot

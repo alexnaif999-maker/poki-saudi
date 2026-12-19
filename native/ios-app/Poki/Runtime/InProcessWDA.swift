@@ -364,25 +364,24 @@ final class InProcessWDA: DirectAutomationTransport, @unchecked Sendable {
     }
 
     func fetchDirectScreenshot(timeout: Double) async throws -> DirectScreenCapture {
-        if !native.hasSelectedPane, !native.hasDuoCompanion {
-            if SpeedOptions.liveGameMode {
-                OrbitLiveVisionStream.shared.refreshState()
-                if let live = OrbitLiveVisionStream.shared.latestFrame(maxAge: 0.30) {
-                    return DirectScreenCapture(data: live.jpeg)
-                }
-            }
-            let frontBundle = native.frontApp()["bundleId"] as? String
-            if SpeedOptions.liveGameMode || CoreConfig.isKnownRealtimeGameBundle(frontBundle) {
-                OrbitLiveVisionStream.shared.notifyObservedForeground(bundleID: frontBundle)
-                if let live = OrbitLiveVisionStream.shared.latestFrame(maxAge: 0.30) {
-                    return DirectScreenCapture(data: live.jpeg)
-                }
-                if let fast = native.fastLiveJPEGFrame(), fast.count > 256 {
-                    return DirectScreenCapture(data: fast)
-                }
-            }
+        if SpeedOptions.liveGameMode, let live = OrbitLiveVisionStream.shared.latestFrame(maxAge: 0.25) {
+            return DirectScreenCapture(data: live.jpeg)
         }
         return try await lanes.execute(key: "GET /screenshot", picture: true, timeout: timeout) { [unowned self] whileHeld in
+            if self.native.hasAuthorizedSession(), !self.native.hasSelectedPane, !self.native.hasDuoCompanion {
+                if SpeedOptions.liveGameMode {
+                    OrbitLiveVisionStream.shared.refreshState()
+                    if let live = OrbitLiveVisionStream.shared.latestFrame(maxAge: 0.28) {
+                        return DirectScreenCapture(data: live.jpeg)
+                    }
+                    if let fast = self.native.fastLiveJPEGFrame(), fast.count > 256 {
+                        return DirectScreenCapture(data: fast)
+                    }
+                } else if let cached = OrbitLiveVisionStream.shared.latestFrame(maxAge: 0.28),
+                          CoreConfig.isKnownRealtimeGameBundle(cached.bundleID) {
+                    return DirectScreenCapture(data: cached.jpeg)
+                }
+            }
             var code: NSString?
             var observation: NSDictionary?
             guard let png = self.native.screenshot(&code, refreshViewport: !whileHeld, observation: &observation) else {
@@ -403,31 +402,32 @@ final class InProcessWDA: DirectAutomationTransport, @unchecked Sendable {
     }
 
     func fetchDirectTree(timeout: Double) async throws -> DirectTreeResult {
-        if !native.hasSelectedPane {
-            let quickInfo = native.frontApp()
-            let quickBundle = (quickInfo["bundleId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            let quickName = (quickInfo["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            OrbitLiveVisionStream.shared.notifyObservedForeground(bundleID: quickBundle, appName: quickName)
-            if (SpeedOptions.liveGameMode || CoreConfig.isKnownRealtimeGameBundle(quickBundle)),
-               !native.isPokiFrontApp() {
-                var directSize: ScreenSize?
-                let geometry = native.readDisplayGeometry()
-                if !geometry.routesDisplay.boolValue || !geometry.bounds.isEmpty {
-                    let viewport = native.viewport
-                    let size = viewport.isNull ? geometry.bounds.size : viewport.size
-                    if size.width > 0, size.height > 0 {
-                        readGeometry.withLock { $0 = (geometry, viewport) }
-                        directSize = ScreenSize(width: size.width, height: size.height)
+        try await lanes.execute(key: "GET /source", picture: false, timeout: timeout) { [unowned self] _ in
+            if self.native.hasAuthorizedSession(), !self.native.hasSelectedPane, !self.native.isPokiFrontApp() {
+                let quickInfo = self.native.frontApp()
+                let quickBundle = (quickInfo["bundleId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                let quickName = (quickInfo["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                OrbitLiveVisionStream.shared.notifyObservedForeground(bundleID: quickBundle, appName: quickName)
+                // Only bypass Accessibility Tree when an actual 3D/realtime game (e.g. PUBG Mobile) is in front,
+                // keeping normal apps, Settings, Safari, WhatsApp, and Home Screen 100% readable!
+                if CoreConfig.isKnownRealtimeGameBundle(quickBundle) {
+                    var directSize: ScreenSize?
+                    let geometry = self.native.readDisplayGeometry()
+                    if !geometry.routesDisplay.boolValue || !geometry.bounds.isEmpty {
+                        let viewport = self.native.viewport
+                        let size = viewport.isNull ? geometry.bounds.size : viewport.size
+                        if size.width > 0, size.height > 0 {
+                            self.readGeometry.withLock { $0 = (geometry, viewport) }
+                            directSize = ScreenSize(width: size.width, height: size.height)
+                        }
                     }
+                    return DirectTreeResult(
+                        elements: [],
+                        foreground: Foreground(bundleID: quickBundle, name: quickName, pokiPane: quickInfo["pokiPane"] as? String),
+                        screenSize: directSize
+                    )
                 }
-                return DirectTreeResult(
-                    elements: [],
-                    foreground: Foreground(bundleID: quickBundle, name: quickName, pokiPane: quickInfo["pokiPane"] as? String),
-                    screenSize: directSize
-                )
             }
-        }
-        return try await lanes.execute(key: "GET /source", picture: false, timeout: timeout) { [unowned self] _ in
             var frontInfo: NSDictionary?
             var code: NSString?
             guard let nodes = self.native.sourceSnapshot(&frontInfo, focused: nil, maxDepth: self.maxDepth, maxChildren: self.maxChildren, code: &code) else {

@@ -123,6 +123,7 @@ FOUNDATION_EXPORT CGPoint PKWorkspaceLauncherPoint(NSDictionary<NSString *, NSAr
 /// screenshot, each timed. Keys per part: *_ok, *_seconds, *_error, and counts.
 - (NSDictionary<NSString *, id> *)readProbe;
 /// High-FPS zero-curtain JPEG capture directly from testmanagerd without AX tree queries (for Live Vision & 3D gaming).
+- (BOOL)hasAuthorizedSession;
 - (nullable NSData *)fastLiveJPEGFrame;
 /// A picture of the main screen (a JPEG through XCTest's quality API where it exists, else a PNG), or nil and why.
 - (nullable NSData *)screenshot:(NSString *_Nullable *_Nullable)code;

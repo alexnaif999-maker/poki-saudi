@@ -144,8 +144,8 @@ final class OrbitLiveVisionStream: @unchecked Sendable {
         defer { capturing = false }
 
         let native = PKInProcess.shared()
-        // Never waste GPU/IPC or stream frames while ORBIT itself is the frontmost app.
-        if native.isPokiFrontApp() { return }
+        // Never call XPC before automation is authorized, and never stream ORBIT itself.
+        guard native.hasAuthorizedSession(), !native.isPokiFrontApp() else { return }
 
         tickCounter &+= 1
         var activeBundle: String? = lock.withLock { cachedBundleID }
